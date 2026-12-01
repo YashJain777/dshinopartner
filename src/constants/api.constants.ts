@@ -192,6 +192,7 @@ export const API_ENDPOINTS = {
   REQUEST_WITHDRAWAL: '/private/partner/wallet/withdraw',
   REQUEST_PAYOUT: '/private/partner/wallet/payout-request',
   WITHDRAWAL_HISTORY: '/private/partner/wallet/withdrawals',
+  EXPORT_LINK: '/private/partner/wallet/export-link',
   
   // ========== PRIVATE - Earnings ==========
   EARNINGS_SUMMARY: '/private/partner/earnings/summary',

@@ -98,13 +98,46 @@ export const requestWithdrawal = async (
 };
 
 /**
- * Get withdrawal history
+ * Get withdrawal / payout request history
  */
-export const getWithdrawalHistory = async (): Promise<Withdrawal[]> => {
-  const response = await apiClient.get<ApiResponse<Withdrawal[]>>(
-    API_ENDPOINTS.WITHDRAWAL_HISTORY,
-  );
-  return response.data.data;
+export type PayoutStatus =
+  | 'PENDING'
+  | 'PROCESSING'
+  | 'PROCESSED'
+  | 'COMPLETED'
+  | 'REJECTED'
+  | 'FAILED';
+
+export interface PayoutHistoryItem {
+  id: string;
+  amount: number;
+  status: PayoutStatus;
+  createdAt: string;
+  processedAt?: string | null;
+  rejectionReason?: string | null;
+  notes?: string | null;
+}
+
+export const getWithdrawalHistory = async (params: {
+  page?: number;
+  limit?: number;
+} = {}): Promise<PayoutHistoryItem[]> => {
+  const response = await apiClient.get<any>(API_ENDPOINTS.WITHDRAWAL_HISTORY, {
+    params,
+  });
+  const body = response.data;
+  const payload = body?.data;
+  const rows: any[] = Array.isArray(payload) ? payload : payload?.data ?? [];
+
+  return rows.map(row => ({
+    id: String(row?.id ?? ''),
+    amount: Number(row?.amount ?? 0),
+    status: String(row?.status ?? 'PENDING').toUpperCase() as PayoutStatus,
+    createdAt: row?.createdAt ?? row?.requestDate ?? '',
+    processedAt: row?.processedAt ?? row?.completedDate ?? null,
+    rejectionReason: row?.rejectionReason ?? null,
+    notes: row?.notes ?? null,
+  }));
 };
 
 /**
@@ -236,4 +269,21 @@ export const getEarningsBreakdown = async (): Promise<EarningsBreakdownResult> =
     rows: parseBreakdownCsv(csv),
     csv,
   };
+};
+
+export type ExportKind = 'transactions_pdf' | 'breakdown_csv';
+
+/**
+ * Request a short-lived signed URL for downloading a real .pdf or .csv file
+ * via the device browser / download manager.
+ */
+export const getSignedExportUrl = async (
+  kind: ExportKind,
+  type: 'ALL' | 'CREDIT' | 'DEBIT' = 'ALL',
+): Promise<string> => {
+  const response = await apiClient.post<ApiResponse<{url: string}>>(
+    API_ENDPOINTS.EXPORT_LINK,
+    {kind, type},
+  );
+  return response.data.data.url;
 };

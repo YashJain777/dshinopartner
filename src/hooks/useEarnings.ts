@@ -8,9 +8,11 @@ import {
   getWalletBalance,
   getTransactions,
   requestWithdrawal,
+  getWithdrawalHistory,
   getEarningsSummary,
   getEarningsBreakdown,
   EarningsBreakdownRow,
+  PayoutHistoryItem,
 } from '../services/api/wallet.api';
 import {getEarningsChart} from '../services/api/analytics.api';
 import {getKycStatus} from '../services/api/kyc.api';
@@ -47,6 +49,8 @@ export interface SummaryMetricItem {
 
 export interface UseEarningsReturn {
   balance: number;
+  availableBalance: number;
+  pendingPayouts: number;
   stats: EarningsStats;
   period: 'day' | 'week' | 'month' | 'year';
   setPeriod: (period: 'day' | 'week' | 'month' | 'year') => void;
@@ -54,6 +58,7 @@ export interface UseEarningsReturn {
   periodLabel: string;
   chartData: ChartItem[];
   transactions: Transaction[];
+  withdrawals: PayoutHistoryItem[];
   breakdown: EarningsBreakdownRow[];
   breakdownCsv: string;
   summaryMetrics: SummaryMetricItem[];
@@ -75,6 +80,8 @@ const PERIOD_LABELS: Record<'day' | 'week' | 'month' | 'year', string> = {
 
 export const useEarnings = (): UseEarningsReturn => {
   const [balance, setBalance] = useState<number>(0);
+  const [availableBalance, setAvailableBalance] = useState<number>(0);
+  const [pendingPayouts, setPendingPayouts] = useState<number>(0);
   const [stats, setStats] = useState<EarningsStats>({
     periodEarnings: 0,
     periodJobs: 0,
@@ -86,6 +93,7 @@ export const useEarnings = (): UseEarningsReturn => {
   const periodLabel = PERIOD_LABELS[period];
   const [chartData, setChartData] = useState<ChartItem[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [withdrawals, setWithdrawals] = useState<PayoutHistoryItem[]>([]);
   const [breakdown, setBreakdown] = useState<EarningsBreakdownRow[]>([]);
   const [breakdownCsv, setBreakdownCsv] = useState<string>('');
   const [summaryMetrics, setSummaryMetrics] = useState<SummaryMetricItem[]>([]);
@@ -116,6 +124,7 @@ export const useEarnings = (): UseEarningsReturn => {
         getEarningsChart({period}),
         getKycStatus(),
         getEarningsBreakdown(),
+        getWithdrawalHistory({page: 1, limit: 10}),
       ]);
 
       const walletBalResult = results[0];
@@ -124,10 +133,14 @@ export const useEarnings = (): UseEarningsReturn => {
       const chartResult = results[3];
       const kycResult = results[4];
       const breakdownResult = results[5];
+      const withdrawalsResult = results[6];
 
       if (breakdownResult.status === 'fulfilled' && breakdownResult.value) {
         setBreakdown(breakdownResult.value.rows);
         setBreakdownCsv(breakdownResult.value.csv);
+      }
+      if (withdrawalsResult.status === 'fulfilled' && Array.isArray(withdrawalsResult.value)) {
+        setWithdrawals(withdrawalsResult.value);
       }
 
       if (kycResult.status === 'fulfilled' && kycResult.value) {
@@ -136,9 +149,20 @@ export const useEarnings = (): UseEarningsReturn => {
 
       // 1. Balance Response (Never fallback to fake mock values)
       if (walletBalResult.status === 'fulfilled' && walletBalResult.value) {
-        setBalance(Number(walletBalResult.value.balance || 0));
+        const w = walletBalResult.value as any;
+        const bal = Number(w.balance || 0);
+        const pending = Number(w.pendingPayouts || 0);
+        const avail =
+          w.availableForWithdrawal != null
+            ? Number(w.availableForWithdrawal)
+            : Math.max(bal - pending, 0);
+        setBalance(bal);
+        setPendingPayouts(pending);
+        setAvailableBalance(avail);
       } else {
         setBalance(0.0);
+        setPendingPayouts(0);
+        setAvailableBalance(0.0);
       }
 
       // 2. Transactions — getTransactions already normalises the rows.
@@ -285,12 +309,15 @@ export const useEarnings = (): UseEarningsReturn => {
 
   return {
     balance,
+    availableBalance,
+    pendingPayouts,
     stats,
     period,
     setPeriod,
     periodLabel,
     chartData,
     transactions,
+    withdrawals,
     breakdown,
     breakdownCsv,
     summaryMetrics,

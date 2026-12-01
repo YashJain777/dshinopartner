@@ -10,11 +10,12 @@ import React, {useCallback, useState} from 'react';
 import {
   View,
   FlatList,
+  Pressable,
   StyleSheet,
   RefreshControl,
   ActivityIndicator,
   Alert,
-  Share,
+  Linking,
 } from 'react-native';
 import {Text} from '../../../../components/atoms/Text';
 import {Icon} from '../../../../components/atoms/Icon';
@@ -24,7 +25,8 @@ import {
   ScreenHeader,
   HeaderIconButton,
 } from '../../../../components/molecules/ScreenHeader';
-import {getEarningsBreakdown} from '../../../../services/api/wallet.api';
+import {TransactionDetailSheet} from '../../../../components/molecules/TransactionDetailSheet';
+import {getSignedExportUrl} from '../../../../services/api/wallet.api';
 import {useTheme} from '../../../../hooks/useTheme';
 import {useScreenInsets} from '../../../../hooks/useScreenInsets';
 import {useTransactions, TransactionFilter} from '../../../../hooks/useTransactions';
@@ -64,6 +66,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({navigatio
   useFocusRefresh(refresh);
 
   const [exporting, setExporting] = useState(false);
+  const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
 
   const onExport = useCallback(async () => {
     if (exporting) {
@@ -71,24 +74,22 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({navigatio
     }
     try {
       setExporting(true);
-      const {csv} = await getEarningsBreakdown();
-      if (!csv) {
-        Alert.alert('Nothing to export', 'No completed job breakdown is available yet.');
-        return;
-      }
-      await Share.share({title: 'Dshino Earnings Breakdown', message: csv});
+      const url = await getSignedExportUrl('transactions_pdf', filter);
+      await Linking.openURL(url);
     } catch (err: any) {
-      Alert.alert('Export failed', err?.message || 'Could not export earnings breakdown.');
+      Alert.alert('Export failed', err?.message || 'Could not export transactions PDF.');
     } finally {
       setExporting(false);
     }
-  }, [exporting]);
+  }, [exporting, filter]);
 
   const renderItem = useCallback(
     ({item, index}: {item: Transaction; index: number}) => {
       const credit = item.type === 'CREDIT';
       return (
-        <View
+        <Pressable
+          onPress={() => setSelectedTx(item)}
+          accessibilityRole="button"
           style={[
             styles.row,
             {
@@ -135,7 +136,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({navigatio
               </Text>
             ) : null}
           </View>
-        </View>
+        </Pressable>
       );
     },
     [t],
@@ -151,7 +152,7 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({navigatio
         right={
           <HeaderIconButton
             icon="document"
-            label="Export earnings breakdown CSV"
+            label="Export transactions PDF"
             onPress={onExport}
           />
         }>
@@ -224,6 +225,11 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({navigatio
             </Text>
           ) : null
         }
+      />
+
+      <TransactionDetailSheet
+        transaction={selectedTx}
+        onClose={() => setSelectedTx(null)}
       />
     </ScreenContainer>
   );

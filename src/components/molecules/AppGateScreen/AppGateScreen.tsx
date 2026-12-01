@@ -16,18 +16,21 @@ import {radii} from '../../../theme/tokens';
 import {AppConfig} from '../../../services/api/appConfig.api';
 
 export interface AppGateScreenProps {
-  mode: 'UPDATE_REQUIRED' | 'MAINTENANCE';
+  mode: 'UPDATE_REQUIRED' | 'UPDATE_RECOMMENDED' | 'MAINTENANCE';
   config: AppConfig | null;
   onRetry: () => void;
+  onDismiss?: () => void;
 }
 
 export const AppGateScreen: React.FC<AppGateScreenProps> = ({
   mode,
   config,
   onRetry,
+  onDismiss,
 }) => {
   const {t} = useTheme();
-  const isUpdate = mode === 'UPDATE_REQUIRED';
+  const isUpdate = mode === 'UPDATE_REQUIRED' || mode === 'UPDATE_RECOMMENDED';
+  const isOptionalUpdate = mode === 'UPDATE_RECOMMENDED' && Boolean(onDismiss);
 
   const handleUpdate = () => {
     const url = config?.storeUrl;
@@ -58,11 +61,19 @@ export const AppGateScreen: React.FC<AppGateScreenProps> = ({
         </View>
 
         <Text style={[styles.title, {color: t.textHeading}]}>
-          {isUpdate ? 'Update required' : 'Under maintenance'}
+          {mode === 'UPDATE_RECOMMENDED'
+            ? 'Update available'
+            : isUpdate
+            ? 'Update required'
+            : 'Under maintenance'}
         </Text>
 
         <Text style={[styles.body, {color: t.textSecondary}]}>
-          {isUpdate
+          {mode === 'UPDATE_RECOMMENDED'
+            ? `A newer version of Dshino Partner is available with fixes and improvements.${
+                config?.minVersion ? `\n\nRecommended version: ${config.minVersion}` : ''
+              }`
+            : isUpdate
             ? `This version is no longer supported. Update to keep taking jobs.${
                 config?.minVersion ? `\n\nMinimum version: ${config.minVersion}` : ''
               }`
@@ -84,6 +95,17 @@ export const AppGateScreen: React.FC<AppGateScreenProps> = ({
             {isUpdate ? 'Update now' : 'Try again'}
           </Text>
         </Pressable>
+
+        {isOptionalUpdate ? (
+          <Pressable
+            onPress={onDismiss}
+            accessibilityRole="button"
+            style={styles.laterButton}>
+            <Text style={[styles.laterText, {color: t.textSecondary}]}>
+              Later
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
     </SafeAreaView>
   );
@@ -132,5 +154,14 @@ const styles = StyleSheet.create({
   buttonText: {
     fontSize: 15,
     fontWeight: '700',
+  },
+  laterButton: {
+    marginTop: 4,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+  },
+  laterText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

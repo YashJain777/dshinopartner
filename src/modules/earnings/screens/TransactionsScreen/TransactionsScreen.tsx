@@ -6,13 +6,25 @@
  * match their expectation.
  */
 
-import React, {useCallback} from 'react';
-import {View, FlatList, StyleSheet, RefreshControl, ActivityIndicator} from 'react-native';
+import React, {useCallback, useState} from 'react';
+import {
+  View,
+  FlatList,
+  StyleSheet,
+  RefreshControl,
+  ActivityIndicator,
+  Alert,
+  Share,
+} from 'react-native';
 import {Text} from '../../../../components/atoms/Text';
 import {Icon} from '../../../../components/atoms/Icon';
 import {SegmentedTabs} from '../../../../components/atoms/SegmentedTabs';
 import {ScreenContainer} from '../../../../components/layout/ScreenContainer';
-import {ScreenHeader} from '../../../../components/molecules/ScreenHeader';
+import {
+  ScreenHeader,
+  HeaderIconButton,
+} from '../../../../components/molecules/ScreenHeader';
+import {getEarningsBreakdown} from '../../../../services/api/wallet.api';
 import {useTheme} from '../../../../hooks/useTheme';
 import {useScreenInsets} from '../../../../hooks/useScreenInsets';
 import {useTransactions, TransactionFilter} from '../../../../hooks/useTransactions';
@@ -50,6 +62,27 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({navigatio
 
   // Refetch whenever the partner comes back to this screen.
   useFocusRefresh(refresh);
+
+  const [exporting, setExporting] = useState(false);
+
+  const onExport = useCallback(async () => {
+    if (exporting) {
+      return;
+    }
+    try {
+      setExporting(true);
+      const {csv} = await getEarningsBreakdown();
+      if (!csv) {
+        Alert.alert('Nothing to export', 'No completed job breakdown is available yet.');
+        return;
+      }
+      await Share.share({title: 'Dshino Earnings Breakdown', message: csv});
+    } catch (err: any) {
+      Alert.alert('Export failed', err?.message || 'Could not export earnings breakdown.');
+    } finally {
+      setExporting(false);
+    }
+  }, [exporting]);
 
   const renderItem = useCallback(
     ({item, index}: {item: Transaction; index: number}) => {
@@ -114,7 +147,14 @@ export const TransactionsScreen: React.FC<TransactionsScreenProps> = ({navigatio
         title="Transactions"
         subtitle={transactions.length ? `${transactions.length} loaded` : undefined}
         subtitleNumeric
-        onBack={() => navigation.goBack()}>
+        onBack={() => navigation.goBack()}
+        right={
+          <HeaderIconButton
+            icon="document"
+            label="Export earnings breakdown CSV"
+            onPress={onExport}
+          />
+        }>
         <SegmentedTabs<TransactionFilter>
           options={FILTERS}
           value={filter}

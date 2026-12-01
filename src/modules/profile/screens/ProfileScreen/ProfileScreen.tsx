@@ -46,6 +46,7 @@ import {numeric} from '../../../../theme/textStyles';
 import {formatMoney, initialsOf} from '../../../../utils/format';
 import {checkPayoutEligibility} from '../../../../utils/payoutGuard';
 import {useFocusRefresh} from '../../../../hooks/useFocusRefresh';
+import {APP_VERSION} from '../../../../constants/app.constants';
 
 interface MenuRowProps {
   icon: IconName;
@@ -613,6 +614,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({navigation}) => {
           style={[styles.logout, {borderColor: t.dangerBorder, backgroundColor: t.surface}]}>
           <Text style={[styles.logoutText, {color: t.dangerInk}]}>Log out</Text>
         </Pressable>
+
+        <Text style={[styles.versionText, {color: t.textDisabled}]}>
+          Dshino Partner v{APP_VERSION}
+        </Text>
       </ScrollView>
 
       {/* Modals — unchanged */}
@@ -891,5 +896,11 @@ const styles = StyleSheet.create({
   logoutText: {
     fontSize: 14,
     fontWeight: '700',
+  },
+  versionText: {
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 4,
   },
 });

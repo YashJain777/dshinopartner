@@ -7,17 +7,11 @@
 
 import {NativeModules} from 'react-native';
 
-const REMOTE_BASE_URL = 'https://dshinoback.idea2reality.tech/v1';
+/** The deployed backend. */
+const LIVE_BASE_URL = 'https://dshinoback.idea2reality.tech/v1';
 
 /** Port the backend listens on locally (dshino_back_node/.env PORT). */
 const LOCAL_BACKEND_PORT = 5000;
-
-/**
- * Point debug builds at a backend running on the development machine.
- * Flip to false to test a debug build against the deployed backend.
- * Release builds always use REMOTE_BASE_URL, so this cannot reach production.
- */
-const USE_LOCAL_BACKEND_IN_DEV = true;
 
 /**
  * Development machine's host, for when it cannot be detected automatically.
@@ -34,10 +28,28 @@ const LOCAL_BACKEND_HOST: string | null = null;
  * URL of the running JS bundle, e.g. http://192.168.1.37:8081/index.bundle
  * when served by Metro, or a file:// path in a bundled build.
  *
+ * Read through `getConstants()` first. This used to be `SourceCode.scriptURL`,
+ * which is the legacy-bridge shape: with `newArchEnabled=true` (this app, since
+ * RN 0.85) SourceCode is a TurboModule, and a TurboModule serves its constants
+ * from `getConstants()` rather than as properties on the module. So the
+ * property read came back undefined on every launch, the dev machine was never
+ * detected, and the app silently used the LIVE backend no matter what was
+ * selected below.
+ *
  * @returns The bundle URL, or undefined outside the React Native runtime.
  */
-const getScriptURL = (): string | undefined =>
-  NativeModules.SourceCode?.scriptURL;
+const getScriptURL = (): string | undefined => {
+  try {
+    const sourceCode = NativeModules.SourceCode as
+      | {getConstants?: () => {scriptURL?: string}; scriptURL?: string}
+      | undefined;
+    return sourceCode?.getConstants?.().scriptURL ?? sourceCode?.scriptURL;
+  } catch {
+    // An unavailable native module must not stop the app from booting; the
+    // fallback below reports it.
+    return undefined;
+  }
+};
 
 /**
  * Host serving the JS bundle, i.e. the development machine.
@@ -54,37 +66,55 @@ const getDevServerHost = (scriptURL?: string): string | null => {
   return match ? match[1] : null;
 };
 
-const resolveBaseUrl = (): string => {
-  if (!__DEV__ || !USE_LOCAL_BACKEND_IN_DEV) {
-    return REMOTE_BASE_URL;
-  }
+/**
+ * A backend running on the development machine, or null when that machine
+ * cannot be identified — a bundled debug APK has no Metro to read the IP from,
+ * so it needs LOCAL_BACKEND_HOST set above.
+ */
+const LOCAL_BASE_URL: string | null = (() => {
+  const host = LOCAL_BACKEND_HOST || getDevServerHost(getScriptURL());
+  return host ? `http://${host}:${LOCAL_BACKEND_PORT}/v1` : null;
+})();
 
-  const scriptURL = getScriptURL();
-  const host = LOCAL_BACKEND_HOST || getDevServerHost(scriptURL);
-  if (host) {
-    return `http://${host}:${LOCAL_BACKEND_PORT}/v1`;
-  }
+// ─── Pick the backend ────────────────────────────────────────────────────────
+//
+// Uncomment one line, comment the other. This only applies to debug builds:
+// a release build always uses LIVE_BASE_URL, so leaving the local line
+// uncommented can never ship an APK pointing at somebody's laptop.
 
-  // Dropping back to the deployed backend without a word is how a run meant to
-  // be local ends up writing to live data, so this has to be impossible to
-  // miss. No bundle URL at all means no app is running — Jest imports this
-  // module too — and there is nothing to warn anybody about.
-  if (scriptURL) {
+const CHOSEN_BASE_URL = LOCAL_BASE_URL;
+// const CHOSEN_BASE_URL = LIVE_BASE_URL;
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+const BASE_URL = (__DEV__ && CHOSEN_BASE_URL) || LIVE_BASE_URL;
+
+if (__DEV__) {
+  // Gated on the test runner, not on getScriptURL(): that was the old gate,
+  // and it silenced this warning in exactly the case it exists for — a script
+  // URL that could not be read at all. Jest imports this module too, and
+  // there is nobody there to warn.
+  if (!CHOSEN_BASE_URL && typeof jest === 'undefined') {
+    // Falling back to the deployed backend without a word is how a run meant
+    // to be local ends up writing to live data, so this has to be impossible
+    // to miss.
     console.error(
-      '[API] Local backend selected but the development machine could not be ' +
-        'detected, so this build is using the LIVE backend. Set ' +
+      '[API] The local backend was selected but the development machine could ' +
+        'not be detected, so this build is using the LIVE backend. Set ' +
         'LOCAL_BACKEND_HOST in src/constants/api.constants.ts.',
     );
   }
-  return REMOTE_BASE_URL;
-};
 
-const BASE_URL = resolveBaseUrl();
-
-if (__DEV__) {
-  // Which backend this build is talking to. Stripped from release builds.
-  const target = BASE_URL === REMOTE_BASE_URL ? 'LIVE' : 'LOCAL';
-  console.log(`[API] ${target} backend — BASE_URL = ${BASE_URL}`);
+  // Which backend this build is talking to, and what the other option would
+  // have been. Printing both also keeps each URL referenced whichever line
+  // above is commented out, so switching never trips the unused-variable rule.
+  // Stripped from release builds.
+  const target = BASE_URL === LIVE_BASE_URL ? 'LIVE' : 'LOCAL';
+  console.log(
+    `[API] ${target} backend — BASE_URL = ${BASE_URL}\n` +
+      `[API]   local = ${LOCAL_BASE_URL ?? 'not detected'}\n` +
+      `[API]   live  = ${LIVE_BASE_URL}`,
+  );
 }
 
 export const API_CONFIG = {
@@ -165,11 +195,14 @@ export const API_ENDPOINTS = {
   
   // ========== PRIVATE - Earnings ==========
   EARNINGS_SUMMARY: '/private/partner/earnings/summary',
+  EARNINGS_BREAKDOWN_EXPORT: '/private/partner/earnings/breakdown/export',
   
   // ========== PRIVATE - Analytics ==========
   ANALYTICS_DASHBOARD: '/private/partner/analytics/dashboard',
   EARNINGS_CHART: '/private/partner/analytics/earnings-chart',
   PERFORMANCE_TRENDS: '/private/partner/analytics/performance-trends',
+  PRODUCTIVITY: '/private/partner/productivity',
+  PRODUCTIVITY_DAILY: '/private/partner/productivity/daily',
   
   // ========== PRIVATE - KYC ==========
   KYC_STATUS: '/private/partner/kyc/status',
@@ -212,6 +245,7 @@ export const API_ENDPOINTS = {
   VEHICLE_HIERARCHY: '/public/vehicle-hierarchy',
   SERVICE_CATALOGUE: '/public/services',
   SERVICES_BY_VARIANT: '/public/services/by-variant',
+  LOCATION_ZONES: '/public/locations/zones',
 } as const;
 
 /**

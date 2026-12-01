@@ -5,9 +5,12 @@
  * brand moment with no tab bar and no job data, and a single surface keeps
  * the five screens from drifting apart. It also claims the bottom inset,
  * because nothing floats above the system navigation here.
+ *
+ * KYC reuses this shell but is a signed-in screen, so it passes its own
+ * themed palette rather than inheriting the signed-out dark one.
  */
 
-import React from 'react';
+import React, {ReactElement} from 'react';
 import {
   View,
   Image,
@@ -16,11 +19,12 @@ import {
   StyleSheet,
   StyleProp,
   ViewStyle,
+  RefreshControlProps,
 } from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {Text} from '../../atoms/Text';
 import {Icon} from '../../atoms/Icon';
-import {tokens} from '../../../theme/tokens';
+import {tokens, Tokens} from '../../../theme/tokens';
 import {KeyboardAvoider} from '../../layout/KeyboardAvoider';
 
 const LOGO = require('../../../assets/images/DShino_logo.png');
@@ -37,6 +41,9 @@ export interface AuthLayoutProps {
   /** Pinned to the bottom above the system navigation. */
   footer?: React.ReactNode;
   contentStyle?: StyleProp<ViewStyle>;
+  /** Overrides the signed-out dark palette. Only signed-in screens pass this. */
+  palette?: Tokens;
+  refreshControl?: ReactElement<RefreshControlProps>;
 }
 
 export const AuthLayout: React.FC<AuthLayoutProps> = ({
@@ -48,9 +55,11 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
   children,
   footer,
   contentStyle,
+  palette,
+  refreshControl,
 }) => {
-  // Auth is dark in both themes, so read from the dark token set directly.
-  const t = tokens.dark;
+  // Signed-out auth is dark in both themes, so that is the default.
+  const t = palette ?? tokens.dark;
 
   return (
     <SafeAreaView
@@ -60,14 +69,18 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
         <ScrollView
           contentContainerStyle={[styles.content, contentStyle]}
           keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}>
+          showsVerticalScrollIndicator={false}
+          refreshControl={refreshControl}>
           {onBack ? (
             <Pressable
               onPress={onBack}
               accessibilityRole="button"
               accessibilityLabel="Go back"
               hitSlop={10}
-              style={[styles.back, {backgroundColor: t.surfaceElevated}]}>
+              // Not surfaceElevated: that is #FFFFFF in light, which is also
+              // this shell's background. neutralContainer is the same value
+              // as surfaceElevated in dark, so the auth screens do not move.
+              style={[styles.back, {backgroundColor: t.neutralContainer}]}>
               <Icon name="chevronLeft" size={18} color={t.textPrimary} strokeWidth={2.2} />
             </Pressable>
           ) : null}
@@ -91,7 +104,7 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({
                     styles.stepBar,
                     {
                       backgroundColor:
-                        i < step.current ? t.brandAction : t.surfaceElevated,
+                        i < step.current ? t.brandAction : t.neutralContainer,
                     },
                   ]}
                 />

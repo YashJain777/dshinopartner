@@ -15,6 +15,7 @@ import {
   RefreshControl,
   Pressable,
   Alert,
+  Share,
 } from 'react-native';
 import {Text} from '../../../../components/atoms/Text';
 import {Icon} from '../../../../components/atoms/Icon';
@@ -56,6 +57,8 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({navigation}) => {
     periodLabel,
     chartData,
     transactions,
+    breakdown,
+    breakdownCsv,
     loading,
     refreshing,
     isWithdrawing,
@@ -114,6 +117,21 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({navigation}) => {
       ],
     );
   }, [balance, navigation, payoutBlocked, withdraw]);
+
+  const onExportBreakdown = useCallback(async () => {
+    if (!breakdownCsv) {
+      Alert.alert('Nothing to export', 'No completed job breakdown is available yet.');
+      return;
+    }
+    try {
+      await Share.share({
+        title: 'Dshino Earnings Breakdown',
+        message: breakdownCsv,
+      });
+    } catch (err: any) {
+      Alert.alert('Export failed', err?.message || 'Could not share earnings breakdown.');
+    }
+  }, [breakdownCsv]);
 
   return (
     <ScreenContainer backgroundColor={t.surfaceContainer}>
@@ -362,6 +380,43 @@ export const EarningsScreen: React.FC<EarningsScreenProps> = ({navigation}) => {
             </Text>
           </View>
         )}
+        {/* Commission breakdown */}
+        {breakdown.length ? (
+          <>
+            <View style={styles.sectionHead}>
+              <Text style={[styles.sectionTitle, {color: t.textHeading}]}>
+                Commission breakdown
+              </Text>
+              <Pressable onPress={onExportBreakdown} accessibilityRole="button">
+                <Text style={[styles.sectionLink, {color: t.brandAction}]}>
+                  Export CSV
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={[styles.list, {backgroundColor: t.surface, borderColor: t.outline}]}>
+              {breakdown.slice(0, 5).map((item, i) => (
+                <View key={`${item.bookingNumber}-${i}`}>
+                  {i > 0 ? <View style={[styles.divider, {backgroundColor: t.outline}]} /> : null}
+                  <View style={styles.breakdownRow}>
+                    <View style={styles.txText}>
+                      <Text style={[styles.txTitle, {color: t.textPrimary}]} numberOfLines={1}>
+                        {item.serviceName || 'Job'} • #{item.bookingNumber}
+                      </Text>
+                      <Text style={[numeric, styles.txDate, {color: t.textTertiary}]}>
+                        Gross {formatMoney(item.serviceAmount)} • Fee {item.commissionRate}% (
+                        {formatMoney(item.platformCommission)})
+                      </Text>
+                    </View>
+                    <Text style={[numeric, styles.txAmount, {color: t.success}]}>
+                      {formatMoney(item.partnerShare)}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          </>
+        ) : null}
       </ScrollView>
     </ScreenContainer>
   );
@@ -587,5 +642,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     textAlign: 'center',
+  },
+  breakdownRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 11,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
   },
 });

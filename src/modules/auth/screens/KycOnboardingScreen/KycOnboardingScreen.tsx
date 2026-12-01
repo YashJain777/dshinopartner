@@ -8,14 +8,27 @@
  *
  * Step 2 is a live checklist from the server, so a rejected document says so
  * and can be replaced in place.
+ *
+ * RootNavigator renders this instead of the tab stack until KYC is approved,
+ * so it is the only screen a new partner can reach. That makes two things
+ * its responsibility rather than the app shell's: logging out, and refreshing
+ * its own status. Without them the screen is a dead end — the partner cannot
+ * leave it, and cannot find out whether review has finished.
  */
 
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
-import {View, Pressable, StyleSheet, Alert, ActivityIndicator} from 'react-native';
+import {
+  View,
+  Pressable,
+  StyleSheet,
+  Alert,
+  ActivityIndicator,
+  RefreshControl,
+} from 'react-native';
 import {Text} from '../../../../components/atoms/Text';
 import {Icon, IconName} from '../../../../components/atoms/Icon';
 import {TextField} from '../../../../components/atoms/TextField';
-import {AuthLayout, authTokens as t} from '../../../../components/molecules/AuthLayout';
+import {AuthLayout} from '../../../../components/molecules/AuthLayout';
 import {
   getKycStatus,
   submitKycDetails,
@@ -24,7 +37,8 @@ import {
 import {showImagePickerOptions} from '../../../../utils/camera.utils';
 import {DocumentType} from '../../../../types/api.types';
 import {radii} from '../../../../theme/tokens';
-import {numeric} from '../../../../theme/textStyles';
+import {useTheme} from '../../../../hooks/useTheme';
+import {confirmLogout} from '../../../../utils/logout.utils';
 
 const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/;
@@ -66,13 +80,15 @@ export const KycOnboardingScreen: React.FC<KycOnboardingScreenProps> = ({
   onComplete,
   navigation,
 }) => {
-  const leave = () => {
+  const {t} = useTheme();
+
+  const leave = useCallback(() => {
     if (onComplete) {
       onComplete();
       return;
     }
     navigation?.goBack?.();
-  };
+  }, [onComplete, navigation]);
   const [step, setStep] = useState(1);
 
   const [aadhaarNumber, setAadhaarNumber] = useState('');
@@ -87,12 +103,36 @@ export const KycOnboardingScreen: React.FC<KycOnboardingScreenProps> = ({
   const [loadingChecklist, setLoadingChecklist] = useState(false);
   const [uploadingDoc, setUploadingDoc] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  /**
+   * Stamped on every successful status read. While documents are under review
+   * a refresh usually changes nothing on screen, so without this the button
+   * and the pull gesture both look broken.
+   */
+  const [lastCheckedAt, setLastCheckedAt] = useState<Date | null>(null);
 
-  // Pre-fill anything already saved, so a partner resuming does not retype.
+  /**
+   * Restores where the partner actually is.
+   *
+   * This only pre-filled the text fields. Two things were missing, and
+   * together they reset the whole flow every time the screen opened:
+   *
+   *   - `step` always started at 1, so a partner who had already saved their
+   *     details and uploaded documents was put back on "Save and continue"
+   *     with those details typed in front of them;
+   *   - the checklist was only fetched after saving details or uploading,
+   *     never on mount, so step 2 had nothing to show even if you reached it.
+   *
+   * The flow therefore only worked if it was finished in one sitting. Coming
+   * back to it — which is the normal case while documents are under review —
+   * looked like the uploads had been lost.
+   */
   useEffect(() => {
     const load = async () => {
+      setLoadingChecklist(true);
       try {
         const res = await getKycStatus();
+
         const d = res.textDetails;
         if (d) {
           if (d.aadhaarNumber) setAadhaarNumber(d.aadhaarNumber);
@@ -102,29 +142,53 @@ export const KycOnboardingScreen: React.FC<KycOnboardingScreenProps> = ({
           if (d.ifscCode) setIfscCode(d.ifscCode);
           if (d.drivingLicenseNumber) setDrivingLicenseNumber(d.drivingLicenseNumber);
         }
+
+        setChecklist((res.checklist ?? []) as ChecklistItem[]);
+        setDocumentLabels(res.documentLabels ?? {});
+        setLastCheckedAt(new Date());
+
+        // Details already on file? Then the partner is past step 1. Aadhaar
+        // and PAN are the two the save step will not complete without, so
+        // their presence is what marks that step as done.
+        if (d?.aadhaarNumber && d?.panNumber) {
+          setStep(2);
+        }
       } catch (err) {
         console.warn('Failed to pre-load KYC data:', err);
+      } finally {
+        setLoadingChecklist(false);
       }
     };
     load();
   }, []);
 
-  const fetchKycInfo = useCallback(async (showLoading = true) => {
-    try {
-      if (showLoading) {
-        setLoadingChecklist(true);
+  /**
+   * Re-reads the checklist. Returns the fresh items, or null if the read
+   * failed, so a manual refresh can say so instead of silently doing nothing.
+   */
+  const fetchKycInfo = useCallback(
+    async (showLoading = true): Promise<ChecklistItem[] | null> => {
+      try {
+        if (showLoading) {
+          setLoadingChecklist(true);
+        }
+        const data = await getKycStatus();
+        const items = (data.checklist ?? []) as ChecklistItem[];
+        setChecklist(items);
+        setDocumentLabels(data.documentLabels ?? {});
+        setLastCheckedAt(new Date());
+        return items;
+      } catch (err) {
+        console.error('Failed to fetch KYC status:', err);
+        return null;
+      } finally {
+        if (showLoading) {
+          setLoadingChecklist(false);
+        }
       }
-      const data = await getKycStatus();
-      setChecklist((data.checklist ?? []) as ChecklistItem[]);
-      setDocumentLabels(data.documentLabels ?? {});
-    } catch (err) {
-      console.error('Failed to fetch KYC status:', err);
-    } finally {
-      if (showLoading) {
-        setLoadingChecklist(false);
-      }
-    }
-  }, []);
+    },
+    [],
+  );
 
   // ─── Field validation, mirroring the backend ───────────────────────────────
 
@@ -175,6 +239,24 @@ export const KycOnboardingScreen: React.FC<KycOnboardingScreenProps> = ({
     }
   };
 
+  /**
+   * Re-asks the server, then reports what it found. If review has finished,
+   * leaving is the right outcome — the gate above re-checks and opens.
+   */
+  const handleRefreshStatus = useCallback(async () => {
+    setRefreshing(true);
+    const items = await fetchKycInfo(false);
+    setRefreshing(false);
+
+    if (!items) {
+      Alert.alert('Could not check status', 'Please check your network and try again.');
+      return;
+    }
+    if (items.length > 0 && items.every(d => d.status === 'APPROVED')) {
+      leave();
+    }
+  }, [fetchKycInfo, leave]);
+
   const handleUpload = async (docType: DocumentType) => {
     try {
       const uri = await showImagePickerOptions('document');
@@ -192,54 +274,84 @@ export const KycOnboardingScreen: React.FC<KycOnboardingScreenProps> = ({
   };
 
   const approved = checklist.filter(d => d.status === 'APPROVED').length;
-  const allUploaded = checklist.every(d => d.status !== 'NOT_SUBMITTED');
+  const allUploaded =
+    checklist.length > 0 && checklist.every(d => d.status !== 'NOT_SUBMITTED');
   /**
    * Uploading is not the same as being let in.
    *
    * The account stays suspended until an admin approves every document, so a
-   * partner who has uploaded all four still cannot use the app. The button
-   * said "Done" at that point and dropped them into tabs where every request
-   * failed, which read as the button doing nothing. It now only claims Done
-   * once the server agrees.
+   * partner who has uploaded all of them still cannot use the app. Only this
+   * flag may offer "Continue"; anything less offers a refresh instead.
    */
   const allApproved =
     checklist.length > 0 && checklist.every(d => d.status === 'APPROVED');
   const awaitingReview = allUploaded && !allApproved;
 
+  /**
+   * The only way off this screen while KYC is pending: the gate renders above
+   * the navigator, so the Profile tab — and the app's other log-out button —
+   * cannot be reached from here.
+   */
+  const logoutLink = (
+    <Pressable
+      onPress={confirmLogout}
+      accessibilityRole="button"
+      hitSlop={8}
+      style={styles.logout}>
+      <Text style={[styles.logoutText, {color: t.dangerInk}]}>Log out</Text>
+    </Pressable>
+  );
+
   return (
     <AuthLayout
+      palette={t}
       showBrand={step === 1}
       title={step === 1 ? 'Your details' : 'Upload your documents'}
       subtitle={
         step === 1
           ? 'These must match your documents exactly — payouts go to this account.'
-          : `${approved} of ${checklist.length || 7} approved. You can keep working while they are reviewed.`
+          : checklist.length
+          ? `${approved} of ${checklist.length} approved. Your agency must approve all of them before you can take jobs.`
+          : 'Add each document below. Your agency reviews them before you can take jobs.'
       }
       step={{current: step, total: 2}}
       onBack={step > 1 ? () => setStep(1) : navigation ? () => navigation.goBack() : undefined}
+      refreshControl={
+        step === 2 ? (
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefreshStatus}
+            tintColor={t.brandAction}
+            colors={[t.brandAction]}
+          />
+        ) : undefined
+      }
       footer={
         step === 1 ? (
-          <Pressable
-            onPress={handleSaveDetails}
-            disabled={!detailsComplete || submitting}
-            accessibilityRole="button"
-            accessibilityState={{disabled: !detailsComplete || submitting}}
-            style={[
-              styles.primaryBtn,
-              {backgroundColor: detailsComplete ? t.brandAction : t.surfaceElevated},
-            ]}>
-            {submitting ? (
-              <ActivityIndicator size="small" color={t.brandActionText} />
-            ) : (
-              <Text
-                style={[
-                  styles.primaryText,
-                  {color: detailsComplete ? t.brandActionText : t.textDisabled},
-                ]}>
-                Save and continue
-              </Text>
-            )}
-          </Pressable>
+          <>
+            <Pressable
+              onPress={handleSaveDetails}
+              disabled={!detailsComplete || submitting}
+              accessibilityRole="button"
+              accessibilityState={{disabled: !detailsComplete || submitting}}
+              style={[
+                styles.primaryBtn,
+                {backgroundColor: detailsComplete ? t.brandAction : t.neutralContainer},
+              ]}>
+              {submitting ? (
+                <ActivityIndicator size="small" color={t.brandActionText} />
+              ) : (
+                <Text
+                  style={[
+                    styles.primaryText,
+                    {color: detailsComplete ? t.brandActionText : t.textDisabled},
+                  ]}>
+                  Save and continue
+                </Text>
+              )}
+            </Pressable>
+            {logoutLink}
+          </>
         ) : (
           <>
             {awaitingReview ? (
@@ -247,30 +359,50 @@ export const KycOnboardingScreen: React.FC<KycOnboardingScreenProps> = ({
                 style={[styles.reviewNote, {backgroundColor: t.warningContainer}]}>
                 <Icon name="clock" size={16} color={t.warningInk} strokeWidth={2} />
                 <Text style={[styles.reviewNoteText, {color: t.warningInk}]}>
-                  All documents are in. Your agency reviews them before you can
-                  take jobs — usually within a day. You will get a notification.
+                  All documents are in. Your agency reviews them — usually
+                  within a day. You will get a notification.
                 </Text>
               </View>
             ) : null}
 
+            {/*
+              One action, and it always does something: continue once the
+              server says approved, otherwise re-ask the server. The old
+              footer offered "Finish later", which could not work — this
+              screen replaces the tab stack until KYC clears, so there was
+              nowhere to finish later from.
+            */}
             <Pressable
-              onPress={leave}
+              onPress={allApproved ? leave : handleRefreshStatus}
+              disabled={refreshing}
               accessibilityRole="button"
+              accessibilityState={{disabled: refreshing}}
               style={[
                 styles.primaryBtn,
-                {backgroundColor: allApproved ? t.brandAction : t.surfaceElevated},
+                {backgroundColor: allApproved ? t.brandAction : t.neutralContainer},
               ]}>
-              <Text
-                style={[
-                  styles.primaryText,
-                  {color: allApproved ? t.brandActionText : t.textPrimary},
-                ]}>
-                {allApproved ? 'Done' : awaitingReview ? 'Check status' : 'Finish later'}
-              </Text>
+              {refreshing ? (
+                <ActivityIndicator size="small" color={t.textPrimary} />
+              ) : (
+                <Text
+                  style={[
+                    styles.primaryText,
+                    {color: allApproved ? t.brandActionText : t.textPrimary},
+                  ]}>
+                  {allApproved ? 'Continue' : 'Refresh status'}
+                </Text>
+              )}
             </Pressable>
+
             <Text style={[styles.footerNote, {color: t.textTertiary}]}>
-              Re-uploading a document sends it back for review.
+              {lastCheckedAt && !allApproved
+                ? `Last checked at ${lastCheckedAt.toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}`
+                : 'Re-uploading a document sends it back for review.'}
             </Text>
+            {logoutLink}
           </>
         )
       }>
@@ -348,7 +480,7 @@ export const KycOnboardingScreen: React.FC<KycOnboardingScreenProps> = ({
             error={errors.ifsc}
           />
 
-          <View style={[styles.note, {backgroundColor: t.surfaceElevated}]}>
+          <View style={[styles.note, {backgroundColor: t.neutralContainer}]}>
             <Icon name="shield" size={16} color={t.textTertiary} strokeWidth={1.9} />
             <Text style={[styles.noteText, {color: t.textSecondary}]}>
               Payouts land in this account. A mismatch between the name here and your
@@ -376,7 +508,7 @@ export const KycOnboardingScreen: React.FC<KycOnboardingScreenProps> = ({
                 ? {bg: t.dangerContainer, fg: t.dangerInk, text: 'Re-upload'}
                 : doc.status === 'PENDING'
                 ? {bg: t.warningContainer, fg: t.warningInk, text: 'In review'}
-                : {bg: t.surfaceElevated, fg: t.textTertiary, text: 'Not uploaded'};
+                : {bg: t.neutralContainer, fg: t.textTertiary, text: 'Not uploaded'};
 
             return (
               <Pressable
@@ -440,7 +572,7 @@ export const KycOnboardingScreen: React.FC<KycOnboardingScreenProps> = ({
                           ? t.warning
                           : doc.status === 'REJECTED'
                           ? t.danger
-                          : t.surfaceElevated,
+                          : t.neutralContainer,
                     },
                   ]}
                 />
@@ -448,10 +580,11 @@ export const KycOnboardingScreen: React.FC<KycOnboardingScreenProps> = ({
             </View>
           ) : null}
 
-          <View style={[styles.note, {backgroundColor: t.surfaceElevated}]}>
+          <View style={[styles.note, {backgroundColor: t.neutralContainer}]}>
             <Icon name="info" size={16} color={t.textTertiary} strokeWidth={1.9} />
-            <Text style={[numeric, styles.noteText, {color: t.textSecondary}]}>
-              You can start taking jobs before these clear. Only payouts wait.
+            <Text style={[styles.noteText, {color: t.textSecondary}]}>
+              Clear photos, all four corners visible. A blurry document is the
+              most common reason an upload is rejected.
             </Text>
           </View>
         </>
@@ -546,5 +679,14 @@ const styles = StyleSheet.create({
     fontSize: 11,
     textAlign: 'center',
     paddingBottom: 4,
+  },
+  logout: {
+    alignSelf: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  logoutText: {
+    fontSize: 13,
+    fontWeight: '600',
   },
 });

@@ -46,14 +46,9 @@ export interface RefreshTokenRequest {
 }
 
 export interface RefreshTokenResponse {
-  access: {
-    token: string;
-    expires: string;
-  };
-  refresh: {
-    token: string;
-    expires: string;
-  };
+  accessToken: string;
+  refreshToken: string;
+  expiresIn?: number;
 }
 
 class AuthService {
@@ -86,9 +81,15 @@ class AuthService {
     );
   }
 
-  async logout() {
-    // Clear token from API service
-    apiService.setToken(null);
+  async logout(refreshToken?: string | null) {
+    try {
+      await apiService.post(
+        API_ENDPOINTS.LOGOUT,
+        refreshToken ? {refreshToken} : {},
+      );
+    } finally {
+      apiService.setToken(null);
+    }
     return {success: true};
   }
 

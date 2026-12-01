@@ -270,7 +270,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       }
 
       try {
-        await authService.logout();
+        await authService.logout(get().refreshToken);
       } catch (authErr) {
         logger.warn('[Auth Store] authService.logout failed', authErr);
       }
@@ -316,21 +316,25 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const response = await authService.refreshToken({refreshToken});
 
       if (response.success && response.data) {
-        const {access, refresh} = response.data;
+        const {accessToken: newAccess, refreshToken: newRefresh} = response.data;
+        if (!newAccess) {
+          await get().logout();
+          return;
+        }
 
         // Store new tokens
         await AsyncStorage.multiSet([
-          [STORAGE_KEYS.ACCESS_TOKEN, access.token],
-          [STORAGE_KEYS.REFRESH_TOKEN, refresh.token],
+          [STORAGE_KEYS.ACCESS_TOKEN, newAccess],
+          ...(newRefresh ? [[STORAGE_KEYS.REFRESH_TOKEN, newRefresh] as [string, string]] : []),
         ]);
 
         // Set token in API service
-        apiService.setToken(access.token);
+        apiService.setToken(newAccess);
 
         set({
-          accessToken: access.token,
-          token: access.token,
-          refreshToken: refresh.token,
+          accessToken: newAccess,
+          token: newAccess,
+          ...(newRefresh ? {refreshToken: newRefresh} : {}),
         });
       } else {
         // Refresh failed, logout user

@@ -29,6 +29,7 @@ import { API_CONFIG } from '../constants/api.constants';
 import { getCurrentLocation } from '../utils/location';
 import { logger } from '../utils/logger';
 import { handleApiError } from '../utils/errorHandler';
+import { joinBookingRoom, subscribeSocketEvent } from '../services/socket/socketService';
 
 export interface UseActiveJobReturn {
   booking: Booking | null;
@@ -353,8 +354,25 @@ export const useActiveJob = (bookingId?: string): UseActiveJobReturn => {
       }
     }, API_CONFIG.ACTIVE_BOOKING_POLL_INTERVAL);
 
-    return () => clearInterval(intervalId);
+    const unsubDispatch = subscribeSocketEvent('new_job_dispatch', () => {
+      fetchActiveBooking(true);
+    });
+    const unsubCluster = subscribeSocketEvent('cluster_updated', () => {
+      fetchActiveBooking(true);
+    });
+
+    return () => {
+      clearInterval(intervalId);
+      unsubDispatch();
+      unsubCluster();
+    };
   }, [fetchActiveBooking]);
+
+  useEffect(() => {
+    if (booking?.id) {
+      joinBookingRoom(booking.id);
+    }
+  }, [booking?.id]);
 
   return {
     booking,

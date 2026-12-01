@@ -63,3 +63,18 @@ jest.mock('react-native-geolocation-service', () => ({
   getCurrentPosition: jest.fn(),
   requestAuthorization: jest.fn(),
 }));
+
+jest.mock('socket.io-client', () => {
+  const mockSocket = {
+    connected: false,
+    id: 'mock-socket-id',
+    on: jest.fn(),
+    emit: jest.fn(),
+    connect: jest.fn(),
+    disconnect: jest.fn(),
+    removeAllListeners: jest.fn(),
+  };
+  return {
+    io: jest.fn(() => mockSocket),
+  };
+});

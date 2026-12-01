@@ -22,6 +22,7 @@ import {API_CONFIG} from '../../constants/api.constants';
 import {checkLocationPermission, requestLocationPermission} from '../../utils/permissions';
 import {startForegroundService, stopForegroundService} from './foregroundService';
 import {logger} from '../../utils/logger';
+import {emitPartnerLocation} from '../socket/socketService';
 import {Breadcrumb, LocationUpdate} from '../../types/api.types';
 
 /** Fixes worse than this are the network provider guessing; they would drag
@@ -80,6 +81,7 @@ const send = async (position: GeoPosition): Promise<void> => {
   const payload = toPayload(position);
   try {
     await updateLocation(payload);
+    emitPartnerLocation(payload.lat, payload.lng);
     lastSentAt = position.timestamp;
     await flushPending();
   } catch (error) {

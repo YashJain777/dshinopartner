@@ -1,6 +1,14 @@
 import {useState, useEffect, useCallback} from 'react';
-import {getDashboardStats, getPerformanceTrends, getEarningsChart} from '../services/api/analytics.api';
-import {getReviewSummary} from '../services/api/reviews.api';
+import {
+  getDashboardStats,
+  getPerformanceTrends,
+  getEarningsChart,
+  getProductivity,
+  getDailyProductivity,
+  ProductivityScorecard,
+  DailyProductivitySnapshot,
+} from '../services/api/analytics.api';
+import {getReviews, getReviewSummary, PartnerReview} from '../services/api/reviews.api';
 import {getEarningsSummary} from '../services/api/wallet.api';
 import {
   PerformancePeriod,
@@ -109,9 +117,20 @@ export interface UsePerformanceReturn {
   ratingBreakdown: RatingBreakdownItem[];
   totalRatings: number;
   averageRating: number;
+  reviews: PartnerReview[];
+  reviewsTotal: number;
+  reviewsHasMore: boolean;
+  loadingMoreReviews: boolean;
+  ratingFilter: number | null;
+  setRatingFilter: (rating: number | null) => void;
+  loadMoreReviews: () => Promise<void>;
+  productivity: ProductivityScorecard | null;
+  dailyProductivity: DailyProductivitySnapshot | null;
   topServices: ServicePerformance[];
   refresh: () => Promise<void>;
 }
+
+const REVIEWS_PAGE_SIZE = 10;
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
@@ -127,6 +146,14 @@ export const usePerformance = (): UsePerformanceReturn => {
   const [totalRatings,   setTotalRatings]   = useState(0);
   const [averageRating,  setAverageRating]  = useState(0);
   const [topServices,    setTopServices]    = useState<ServicePerformance[]>([]);
+  const [reviews,        setReviews]        = useState<PartnerReview[]>([]);
+  const [reviewsPage,    setReviewsPage]    = useState(1);
+  const [reviewsTotal,   setReviewsTotal]   = useState(0);
+  const [reviewsTotalPages, setReviewsTotalPages] = useState(1);
+  const [loadingMoreReviews, setLoadingMoreReviews] = useState(false);
+  const [ratingFilter,   setRatingFilter]   = useState<number | null>(null);
+  const [productivity,   setProductivity]   = useState<ProductivityScorecard | null>(null);
+  const [dailyProductivity, setDailyProductivity] = useState<DailyProductivitySnapshot | null>(null);
 
   const fetchPerformanceData = useCallback(
     async (period: PerformancePeriod, isRefreshing = false) => {
@@ -158,6 +185,8 @@ export const usePerformance = (): UsePerformanceReturn => {
           trendsResult,
           earningsChartResult,
           summaryResult,
+          productivityResult,
+          dailyProdResult,
         ] = await Promise.allSettled([
           getDashboardStats({ period: dashPeriod }),
           getReviewSummary(),
@@ -169,6 +198,8 @@ export const usePerformance = (): UsePerformanceReturn => {
                                  'year'
           }),
           getEarningsSummary({ period: summaryPeriod }),
+          getProductivity(dashPeriod),
+          getDailyProductivity(),
         ]);
 
         const dashStats      = dashResult.status      === 'fulfilled' ? dashResult.value      : null;
@@ -176,6 +207,12 @@ export const usePerformance = (): UsePerformanceReturn => {
         const trendsData     = trendsResult.status    === 'fulfilled' ? trendsResult.value    : null;
         const chartStats     = earningsChartResult.status === 'fulfilled' ? earningsChartResult.value : null;
         const earningsSummary= summaryResult.status   === 'fulfilled' ? summaryResult.value   : null;
+        if (productivityResult.status === 'fulfilled') {
+          setProductivity(productivityResult.value);
+        }
+        if (dailyProdResult.status === 'fulfilled') {
+          setDailyProductivity(dailyProdResult.value);
+        }
 
         const trends = trendsData?.trends || [];
 
@@ -415,13 +452,51 @@ export const usePerformance = (): UsePerformanceReturn => {
     [],
   );
 
+  const fetchReviewsPage = useCallback(
+    async (page: number, rating: number | null, append: boolean) => {
+      try {
+        if (append) {
+          setLoadingMoreReviews(true);
+        }
+        const res = await getReviews({
+          page,
+          limit: REVIEWS_PAGE_SIZE,
+          ...(rating ? {rating} : {}),
+        });
+        setReviews(prev => (append ? [...prev, ...res.reviews] : res.reviews));
+        setReviewsPage(res.page);
+        setReviewsTotal(res.total);
+        setReviewsTotalPages(res.totalPages);
+      } catch (err) {
+        console.warn('[usePerformance] failed to fetch reviews list:', err);
+      } finally {
+        setLoadingMoreReviews(false);
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     fetchPerformanceData(activePeriod);
   }, [activePeriod, fetchPerformanceData]);
 
+  useEffect(() => {
+    fetchReviewsPage(1, ratingFilter, false);
+  }, [ratingFilter, fetchReviewsPage]);
+
+  const loadMoreReviews = useCallback(async () => {
+    if (loadingMoreReviews || reviewsPage >= reviewsTotalPages) {
+      return;
+    }
+    await fetchReviewsPage(reviewsPage + 1, ratingFilter, true);
+  }, [fetchReviewsPage, loadingMoreReviews, ratingFilter, reviewsPage, reviewsTotalPages]);
+
   const refresh = useCallback(async () => {
-    await fetchPerformanceData(activePeriod, true);
-  }, [activePeriod, fetchPerformanceData]);
+    await Promise.all([
+      fetchPerformanceData(activePeriod, true),
+      fetchReviewsPage(1, ratingFilter, false),
+    ]);
+  }, [activePeriod, fetchPerformanceData, fetchReviewsPage, ratingFilter]);
 
   return {
     activePeriod,
@@ -434,6 +509,15 @@ export const usePerformance = (): UsePerformanceReturn => {
     ratingBreakdown,
     totalRatings,
     averageRating,
+    reviews,
+    reviewsTotal,
+    reviewsHasMore: reviewsPage < reviewsTotalPages,
+    loadingMoreReviews,
+    ratingFilter,
+    setRatingFilter,
+    loadMoreReviews,
+    productivity,
+    dailyProductivity,
     topServices,
     refresh,
   };

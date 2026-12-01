@@ -35,8 +35,14 @@ import {
 import {logger} from '../../../../utils/logger';
 import {radii, Tokens} from '../../../../theme/tokens';
 import {numeric} from '../../../../theme/textStyles';
-import {formatMoney, formatSlotRange} from '../../../../utils/format';
+import {formatMoney, formatSlotRange, formatClock} from '../../../../utils/format';
 import {useFocusRefresh} from '../../../../hooks/useFocusRefresh';
+import {
+  getAttendanceHistory,
+  getAttendanceSummary,
+  AttendanceRecord,
+  AttendanceSummary,
+} from '../../../../services/api/attendance.api';
 
 const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
@@ -79,6 +85,8 @@ export const ScheduleScreen: React.FC<ScheduleScreenProps> = ({navigation}) => {
   const [selected, setSelected] = useState<Date>(() => new Date());
   const [calendar, setCalendar] = useState<Record<string, ScheduledJob[]>>({});
   const [leaves, setLeaves] = useState<PartnerLeave[]>([]);
+  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
+  const [attendanceSummary, setAttendanceSummary] = useState<AttendanceSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,10 +112,13 @@ export const ScheduleScreen: React.FC<ScheduleScreenProps> = ({navigation}) => {
         setLoading(true);
       }
       const range = {startDate: toKey(monthStart), endDate: toKey(monthEnd)};
-      const [scheduleResult, leaveResult] = await Promise.allSettled([
-        getSchedule(range),
-        getLeaveCalendar(range),
-      ]);
+      const [scheduleResult, leaveResult, attHistoryResult, attSummaryResult] =
+        await Promise.allSettled([
+          getSchedule(range),
+          getLeaveCalendar(range),
+          getAttendanceHistory({from: range.startDate, to: range.endDate, limit: 15}),
+          getAttendanceSummary({from: range.startDate, to: range.endDate}),
+        ]);
 
       if (scheduleResult.status === 'fulfilled') {
         setCalendar(scheduleResult.value.calendar || {});
@@ -118,6 +129,12 @@ export const ScheduleScreen: React.FC<ScheduleScreenProps> = ({navigation}) => {
         setLeaves(leaveResult.value.leaves || []);
       } else {
         logger.error('[Leaves] Fetch failed', leaveResult.reason);
+      }
+      if (attHistoryResult.status === 'fulfilled') {
+        setAttendanceRecords(attHistoryResult.value.records || []);
+      }
+      if (attSummaryResult.status === 'fulfilled') {
+        setAttendanceSummary(attSummaryResult.value);
       }
 
       setError(
@@ -507,6 +524,51 @@ export const ScheduleScreen: React.FC<ScheduleScreenProps> = ({navigation}) => {
             </View>
           </>
         ) : null}
+        {/* Monthly attendance summary & recent shifts */}
+        <View style={styles.sectionHead}>
+          <Text style={[styles.sectionTitle, {color: t.textHeading}]}>
+            Attendance this month
+          </Text>
+          {attendanceSummary ? (
+            <Text style={[numeric, styles.sectionMeta, {color: t.textSecondary}]}>
+              {attendanceSummary.days} {attendanceSummary.days === 1 ? 'day' : 'days'} •{' '}
+              {Number(attendanceSummary.totalHours || 0).toFixed(1)}h
+            </Text>
+          ) : null}
+        </View>
+
+        {attendanceRecords.length ? (
+          <View style={[styles.list, {backgroundColor: t.surface, borderColor: t.outline}]}>
+            {attendanceRecords.slice(0, 7).map((rec, i) => {
+              const hours = Number(rec.workHours || 0);
+              return (
+                <View key={rec.id || `${rec.date}-${i}`}>
+                  {i > 0 ? <View style={[styles.divider, {backgroundColor: t.outline}]} /> : null}
+                  <View style={styles.jobRow}>
+                    <Text style={[numeric, styles.jobTime, {color: t.textHeading}]}>
+                      {rec.date?.slice(5) || '—'}
+                    </Text>
+                    <View style={styles.jobText}>
+                      <Text style={[styles.jobName, {color: t.textPrimary}]} numberOfLines={1}>
+                        {rec.checkInAt ? formatClock(rec.checkInAt) : '—'} –{' '}
+                        {rec.checkOutAt ? formatClock(rec.checkOutAt) : 'Active'}
+                      </Text>
+                    </View>
+                    <Text style={[numeric, styles.jobAmount, {color: t.brandAction}]}>
+                      {hours > 0 ? `${hours.toFixed(1)}h` : '—'}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        ) : (
+          <View style={[styles.empty, {borderColor: t.outlineStrong}]}>
+            <Text style={[styles.emptyText, {color: t.textSecondary}]}>
+              No attendance records for this month.
+            </Text>
+          </View>
+        )}
       </ScrollView>
 
       {/* Apply sheet */}

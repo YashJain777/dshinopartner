@@ -7,7 +7,14 @@
  */
 
 import React, {useMemo} from 'react';
-import {View, ScrollView, StyleSheet, RefreshControl} from 'react-native';
+import {
+  View,
+  ScrollView,
+  Pressable,
+  ActivityIndicator,
+  StyleSheet,
+  RefreshControl,
+} from 'react-native';
 import {Text} from '../../../../components/atoms/Text';
 import {Icon} from '../../../../components/atoms/Icon';
 import {SegmentedTabs} from '../../../../components/atoms/SegmentedTabs';
@@ -33,6 +40,16 @@ const PERIODS: {key: PerformancePeriod; label: string}[] = [
 /** Below this the backend pauses new assignments. */
 const QUALITY_FLOOR = 70;
 
+const formatMinutes = (mins: number): string => {
+  const m = Math.max(0, Math.round(mins));
+  if (m < 60) {
+    return `${m}m`;
+  }
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem ? `${h}h ${rem}m` : `${h}h`;
+};
+
 interface PerformanceScreenProps {
   navigation: any;
 }
@@ -51,6 +68,15 @@ export const PerformanceScreen: React.FC<PerformanceScreenProps> = () => {
     ratingBreakdown,
     totalRatings,
     averageRating,
+    reviews,
+    reviewsTotal,
+    reviewsHasMore,
+    loadingMoreReviews,
+    ratingFilter,
+    setRatingFilter,
+    loadMoreReviews,
+    productivity,
+    dailyProductivity,
     topServices,
     refresh,
   } = usePerformance();
@@ -217,6 +243,79 @@ export const PerformanceScreen: React.FC<PerformanceScreenProps> = () => {
           </View>
         ) : null}
 
+        {/* Productivity Scorecard & Daily Snapshot */}
+        {productivity?.totals ? (
+          <View style={[styles.card, {backgroundColor: t.surface, borderColor: t.outline}]}>
+            <View style={styles.ratingHead}>
+              <Text style={[styles.cardTitle, {color: t.textHeading}]}>
+                Time &amp; utilization
+              </Text>
+              <View
+                style={[
+                  styles.reviewStarPill,
+                  {
+                    backgroundColor:
+                      productivity.totals.avgUtilizationPct >= productivity.benchmarkPct
+                        ? t.successContainer
+                        : t.warningContainer,
+                  },
+                ]}>
+                <Text
+                  style={[
+                    numeric,
+                    styles.reviewStarText,
+                    {
+                      color:
+                        productivity.totals.avgUtilizationPct >= productivity.benchmarkPct
+                          ? t.successInk
+                          : t.warningInk,
+                    },
+                  ]}>
+                  {productivity.totals.avgUtilizationPct.toFixed(0)}% vs{' '}
+                  {productivity.benchmarkPct}% goal
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.prodGrid}>
+              {[
+                {label: 'Service', mins: productivity.totals.totalServiceMinutes, color: t.success},
+                {label: 'Travel', mins: productivity.totals.totalTravelMinutes, color: t.info},
+                {label: 'Idle', mins: productivity.totals.totalIdleMinutes, color: t.warning},
+                {label: 'Break', mins: productivity.totals.totalBreakMinutes, color: t.textTertiary},
+              ].map(item => (
+                <View
+                  key={item.label}
+                  style={[
+                    styles.prodCell,
+                    {backgroundColor: t.surfaceContainer, borderColor: t.outline},
+                  ]}>
+                  <View style={[styles.prodDot, {backgroundColor: item.color}]} />
+                  <Text style={[numeric, styles.prodVal, {color: t.textHeading}]}>
+                    {formatMinutes(item.mins)}
+                  </Text>
+                  <Text style={[styles.prodLabel, {color: t.textTertiary}]}>
+                    {item.label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            {dailyProductivity?.day ? (
+              <View style={[styles.dailySnap, {borderTopColor: t.outline}]}>
+                <Text style={[styles.dailySnapTitle, {color: t.textSecondary}]}>
+                  Today ({dailyProductivity.date})
+                </Text>
+                <Text style={[numeric, styles.dailySnapMeta, {color: t.textHeading}]}>
+                  {dailyProductivity.day.completedBookings} jobs •{' '}
+                  {formatMinutes(dailyProductivity.day.shiftMinutes)} shift •{' '}
+                  {dailyProductivity.day.utilizationPct.toFixed(0)}% utilized
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
         {/* Ratings */}
         <View style={[styles.card, {backgroundColor: t.surface, borderColor: t.outline}]}>
           <View style={styles.ratingHead}>
@@ -259,6 +358,120 @@ export const PerformanceScreen: React.FC<PerformanceScreenProps> = () => {
           ) : (
             <Text style={[styles.chartNote, {color: t.textTertiary}]}>
               {loading ? 'Loading reviews…' : 'No customer has rated you yet'}
+            </Text>
+          )}
+        </View>
+
+        {/* Customer feedback list */}
+        <View style={[styles.card, {backgroundColor: t.surface, borderColor: t.outline}]}>
+          <View style={styles.ratingHead}>
+            <Text style={[styles.cardTitle, {color: t.textHeading}]}>
+              Customer feedback
+            </Text>
+            <Text style={[numeric, styles.ratingCount, {color: t.textTertiary}]}>
+              {reviewsTotal} {reviewsTotal === 1 ? 'review' : 'reviews'}
+            </Text>
+          </View>
+
+          <View style={styles.filterRow}>
+            {[null, 5, 4, 3, 2, 1].map(star => {
+              const active = ratingFilter === star;
+              return (
+                <Pressable
+                  key={star === null ? 'all' : String(star)}
+                  onPress={() => setRatingFilter(star)}
+                  accessibilityRole="button"
+                  style={[
+                    styles.filterChip,
+                    {
+                      backgroundColor: active ? t.brandContainer : t.surfaceContainer,
+                      borderColor: active ? t.brandBorder : t.outline,
+                    },
+                  ]}>
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      {color: active ? t.brandInk : t.textSecondary},
+                    ]}>
+                    {star === null ? 'All' : `${star}★`}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {reviews.length ? (
+            <>
+              {reviews.map((rev, i) => (
+                <View key={rev.id}>
+                  {i > 0 ? <View style={[styles.divider, {backgroundColor: t.outline}]} /> : null}
+                  <View style={styles.reviewItem}>
+                    <View style={styles.reviewTop}>
+                      <View style={styles.reviewAuthorWrap}>
+                        <Text
+                          style={[styles.reviewAuthor, {color: t.textPrimary}]}
+                          numberOfLines={1}>
+                          {rev.Customer?.name || 'Customer'}
+                        </Text>
+                        <Text style={[numeric, styles.reviewMeta, {color: t.textTertiary}]}>
+                          {rev.Booking?.bookingNumber ? `#${rev.Booking.bookingNumber} • ` : ''}
+                          {rev.createdAt ? new Date(rev.createdAt).toLocaleDateString() : ''}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.reviewStarPill,
+                          {
+                            backgroundColor:
+                              rev.rating >= 4 ? t.successContainer : t.warningContainer,
+                          },
+                        ]}>
+                        <Icon
+                          name="star"
+                          size={12}
+                          color={rev.rating >= 4 ? t.successInk : t.warningInk}
+                          filled
+                        />
+                        <Text
+                          style={[
+                            numeric,
+                            styles.reviewStarText,
+                            {color: rev.rating >= 4 ? t.successInk : t.warningInk},
+                          ]}>
+                          {rev.rating.toFixed(1)}
+                        </Text>
+                      </View>
+                    </View>
+                    {rev.comment ? (
+                      <Text style={[styles.reviewComment, {color: t.textSecondary}]}>
+                        {rev.comment}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              ))}
+
+              {reviewsHasMore ? (
+                <Pressable
+                  onPress={loadMoreReviews}
+                  disabled={loadingMoreReviews}
+                  accessibilityRole="button"
+                  style={[styles.loadMoreBtn, {borderColor: t.outline}]}>
+                  {loadingMoreReviews ? (
+                    <ActivityIndicator size="small" color={t.brandAction} />
+                  ) : (
+                    <Text style={[styles.loadMoreText, {color: t.brandAction}]}>
+                      Load more reviews
+                    </Text>
+                  )}
+                </Pressable>
+              ) : null}
+            </>
+          ) : (
+            <Text style={[styles.chartNote, {color: t.textTertiary}]}>
+              {ratingFilter
+                ? `No ${ratingFilter}-star reviews yet`
+                : 'No customer reviews yet'}
             </Text>
           )}
         </View>
@@ -504,5 +717,112 @@ const styles = StyleSheet.create({
   serviceRevenue: {
     fontSize: 14,
     fontWeight: '700',
+  },
+  filterRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  filterChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radii.full,
+    borderWidth: 1,
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  reviewItem: {
+    paddingVertical: 10,
+    gap: 6,
+  },
+  reviewTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  reviewAuthorWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  reviewAuthor: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  reviewMeta: {
+    fontSize: 11,
+    marginTop: 1,
+  },
+  reviewStarPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radii.full,
+  },
+  reviewStarText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  reviewComment: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  loadMoreBtn: {
+    height: 40,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 4,
+  },
+  loadMoreText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  prodGrid: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  prodCell: {
+    flex: 1,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+    gap: 4,
+  },
+  prodDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  prodVal: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  prodLabel: {
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  dailySnap: {
+    borderTopWidth: 1,
+    paddingTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  dailySnapTitle: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  dailySnapMeta: {
+    fontSize: 12,
+    fontWeight: '600',
   },
 });

@@ -1,54 +1,114 @@
 /**
  * App Gate Hook
  *
- * Checks the startup config before the app is usable. Must ship in the first
- * release — a build without this gate can never be forced to upgrade or be
- * put into maintenance mode once it is on a partner's phone.
+ * Checks startup config on launch and on foreground resume (throttled) so
+ * long-lived background sessions still respect maintenance mode and forced
+ * updates. Distinguishes mandatory updates (`forceUpdate === true`) from
+ * optional/recommended updates (`updateRequired && !forceUpdate`).
  */
 
-import {useState, useEffect, useCallback} from 'react';
+import {useState, useEffect, useCallback, useRef} from 'react';
+import {AppState, AppStateStatus} from 'react-native';
 import {getAppConfig, AppConfig} from '../services/api/appConfig.api';
 import {logger} from '../utils/logger';
 
-export type AppGateStatus = 'CHECKING' | 'OK' | 'UPDATE_REQUIRED' | 'MAINTENANCE';
+export type AppGateStatus =
+  | 'CHECKING'
+  | 'OK'
+  | 'UPDATE_REQUIRED'
+  | 'UPDATE_RECOMMENDED'
+  | 'MAINTENANCE';
 
 export interface UseAppGateReturn {
   status: AppGateStatus;
   config: AppConfig | null;
   recheck: () => Promise<void>;
+  dismissUpdate: () => void;
 }
+
+const RECHECK_COOLDOWN_MS = 5 * 60 * 1000;
+
+export const resolveAppGateStatus = (config: {
+  maintenanceMode: boolean;
+  updateRequired: boolean;
+  forceUpdate?: boolean;
+}): Exclude<AppGateStatus, 'CHECKING'> => {
+  if (config.maintenanceMode) {
+    return 'MAINTENANCE';
+  }
+  if (config.updateRequired) {
+    return config.forceUpdate === false ? 'UPDATE_RECOMMENDED' : 'UPDATE_REQUIRED';
+  }
+  return 'OK';
+};
 
 export const useAppGate = (): UseAppGateReturn => {
   const [status, setStatus] = useState<AppGateStatus>('CHECKING');
   const [config, setConfig] = useState<AppConfig | null>(null);
 
-  const check = useCallback(async () => {
-    setStatus('CHECKING');
+  const mountedRef = useRef(true);
+  const lastCheckAtRef = useRef(0);
+  const dismissedOptionalRef = useRef(false);
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+
+  const runCheck = useCallback(async (showChecking: boolean) => {
+    if (showChecking && mountedRef.current) {
+      setStatus('CHECKING');
+    }
+
     try {
       const result = await getAppConfig();
+      if (!mountedRef.current) {
+        return;
+      }
+
+      lastCheckAtRef.current = Date.now();
       setConfig(result);
 
-      if (result.maintenanceMode) {
-        setStatus('MAINTENANCE');
-      } else if (result.updateRequired) {
-        // Gated on updateRequired, not forceUpdate: the backend ORs the admin
-        // switch into forceUpdate, so gating on that would lock out partners
-        // already running the newest build.
-        setStatus('UPDATE_REQUIRED');
-      } else {
+      const nextStatus = resolveAppGateStatus(result);
+      if (nextStatus === 'UPDATE_RECOMMENDED' && dismissedOptionalRef.current) {
         setStatus('OK');
+        return;
       }
+      setStatus(nextStatus);
     } catch (err) {
-      // Fail open. A config endpoint that is down must not stop partners from
-      // working — they would have no way past this screen.
+      if (!mountedRef.current) {
+        return;
+      }
+      // Fail open so a config outage never locks active partners out of jobs.
       logger.warn('[AppGate] Config check failed, continuing', err);
       setStatus('OK');
     }
   }, []);
 
-  useEffect(() => {
-    check();
-  }, [check]);
+  const recheck = useCallback(() => runCheck(true), [runCheck]);
 
-  return {status, config, recheck: check};
+  const dismissUpdate = useCallback(() => {
+    dismissedOptionalRef.current = true;
+    setStatus('OK');
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    runCheck(true);
+
+    const subscription = AppState.addEventListener('change', nextState => {
+      const prev = appStateRef.current;
+      appStateRef.current = nextState;
+
+      if (prev.match(/inactive|background/) && nextState === 'active') {
+        const elapsed = Date.now() - lastCheckAtRef.current;
+        if (elapsed >= RECHECK_COOLDOWN_MS) {
+          runCheck(false);
+        }
+      }
+    });
+
+    return () => {
+      mountedRef.current = false;
+      subscription.remove();
+    };
+  }, [runCheck]);
+
+  return {status, config, recheck, dismissUpdate};
 };

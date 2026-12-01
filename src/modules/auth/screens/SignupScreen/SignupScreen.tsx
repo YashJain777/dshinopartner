@@ -25,7 +25,7 @@ import {OtpBoxes} from '../../../../components/atoms/OtpBoxes';
 import {AuthLayout, authTokens as t} from '../../../../components/molecules/AuthLayout';
 import {useAuthStore} from '../../../../store/auth.store';
 import {filterValidUUIDs} from '../../../../utils/validation';
-import {OTP_TYPES} from '../../../../constants/api.constants';
+import {API_ENDPOINTS, OTP_TYPES} from '../../../../constants/api.constants';
 import {apiService} from '../../../../services/api.service';
 import {authService} from '../../../../services/auth.service';
 import {radii} from '../../../../theme/tokens';
@@ -77,9 +77,9 @@ export const SignupScreen: React.FC<SignupScreenProps> = ({navigation}) => {
     setOptionsError(null);
     try {
       const [vehicleRes, zoneRes, serviceRes] = await Promise.all([
-        apiService.get<any>('/public/vehicle-hierarchy'),
-        apiService.get<any>('/public/locations/zones'),
-        apiService.get<any>('/public/services'),
+        apiService.get<any>(API_ENDPOINTS.VEHICLE_HIERARCHY),
+        apiService.get<any>(API_ENDPOINTS.LOCATION_ZONES),
+        apiService.get<any>(API_ENDPOINTS.SERVICE_CATALOGUE),
       ]);
 
       const v: Option[] = [];

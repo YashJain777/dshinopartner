@@ -1,134 +1,403 @@
 /**
- * Splash — back to the original layout.
+ * SplashScreen — Modern, domain-tailored launch screen for Dshino Partner.
  *
- * The redesign had replaced this with a flat dark panel and an icon. This
- * restores the shape the app shipped with: a light top half carrying the
- * Dshino mark, and the curved orange section filling the bottom.
- *
- * Two things are different from the original, deliberately:
- *
- *   - the mark is `assets/images/DShino_logo.png`, the real artwork. The old
- *     screen drew a car out of ~20 absolutely-positioned Views, which was an
- *     approximation of the logo rather than the logo;
- *   - the wait has a determinate progress bar. The original showed page dots
- *     for slides that were never wired up, so they never moved.
- *
- * The curve is a very large border radius on an over-wide box, which is how
- * the original did it too — no SVG, nothing to go wrong at odd screen ratios.
+ * Built on `tokens.dark` to match the signed-out AuthLayout surface so there is
+ * zero light-to-dark flash on transition. Uses native-driver animations for
+ * staggered entrance, emblem sheen sweep, breathing brand halo, and live
+ * workspace readiness steps.
  */
 
-import React, {useEffect, useRef} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
   View,
   Image,
   Animated,
   Easing,
-  Dimensions,
   StyleSheet,
+  useWindowDimensions,
 } from 'react-native';
+import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {Text} from '../../../../components/atoms/Text';
 import {Icon} from '../../../../components/atoms/Icon';
+import {IconName} from '../../../../components/atoms/Icon/Icon.types';
 import {tokens, radii} from '../../../../theme/tokens';
+import {APP_VERSION} from '../../../../constants/app.constants';
 import {SplashScreenProps} from './SplashScreen.types';
 
-/** The splash is the brand moment: light surface in both themes. */
-const t = tokens.light;
-
-const {width, height} = Dimensions.get('window');
-
+const t = tokens.dark;
 const LOGO = require('../../../../assets/images/DShino_logo.png');
+
+const PILLARS: ReadonlyArray<{icon: IconName; label: string}> = [
+  {icon: 'car', label: 'Doorstep Care'},
+  {icon: 'navigation', label: 'Live Routes'},
+  {icon: 'wallet', label: 'Fast Payouts'},
+];
+
+const BOOT_STEPS = [
+  'Syncing partner profile…',
+  'Checking shift & route status…',
+  'Ready for doorstep jobs',
+] as const;
 
 export const SplashScreen: React.FC<SplashScreenProps> = ({
   onComplete,
   duration = 3000,
 }) => {
-  const fade = useRef(new Animated.Value(0)).current;
-  const rise = useRef(new Animated.Value(16)).current;
-  const scale = useRef(new Animated.Value(0.88)).current;
-  const curve = useRef(new Animated.Value(60)).current;
+  const {width} = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const trackWidth = Math.min(width - 88, 260);
+
+  const [stepIndex, setStepIndex] = useState(0);
+
+  // Entrance & ambient animation values (all native-driver compatible)
+  const backdropOpacity = useRef(new Animated.Value(0)).current;
+  const ringScale = useRef(new Animated.Value(0.84)).current;
+
+  const logoOpacity = useRef(new Animated.Value(0)).current;
+  const logoScale = useRef(new Animated.Value(0.8)).current;
+  const logoRise = useRef(new Animated.Value(18)).current;
+
+  const textOpacity = useRef(new Animated.Value(0)).current;
+  const textRise = useRef(new Animated.Value(14)).current;
+
+  const pillarsOpacity = useRef(new Animated.Value(0)).current;
+  const pillarsRise = useRef(new Animated.Value(12)).current;
+
+  const footerOpacity = useRef(new Animated.Value(0)).current;
   const progress = useRef(new Animated.Value(0)).current;
+  const glowPulse = useRef(new Animated.Value(0)).current;
+  const sheen = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(fade, {
+    const entrance = Animated.stagger(95, [
+      Animated.parallel([
+        Animated.timing(backdropOpacity, {
+          toValue: 1,
+          duration: 460,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.spring(ringScale, {
+          toValue: 1,
+          tension: 42,
+          friction: 9,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.parallel([
+        Animated.timing(logoOpacity, {
+          toValue: 1,
+          duration: 400,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.spring(logoScale, {
+          toValue: 1,
+          tension: 56,
+          friction: 8,
+          useNativeDriver: true,
+        }),
+        Animated.spring(logoRise, {
+          toValue: 0,
+          tension: 52,
+          friction: 9,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.parallel([
+        Animated.timing(textOpacity, {
+          toValue: 1,
+          duration: 360,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.spring(textRise, {
+          toValue: 0,
+          tension: 52,
+          friction: 9,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.parallel([
+        Animated.timing(pillarsOpacity, {
+          toValue: 1,
+          duration: 360,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.spring(pillarsRise, {
+          toValue: 0,
+          tension: 52,
+          friction: 9,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.timing(footerOpacity, {
         toValue: 1,
-        duration: 440,
+        duration: 320,
         easing: Easing.out(Easing.quad),
         useNativeDriver: true,
       }),
-      Animated.spring(rise, {
-        toValue: 0,
-        tension: 48,
-        friction: 9,
-        useNativeDriver: true,
-      }),
-      Animated.spring(scale, {
-        toValue: 1,
-        tension: 56,
-        friction: 8,
-        useNativeDriver: true,
-      }),
-      // The orange section slides up into place behind the mark.
-      Animated.timing(curve, {
-        toValue: 0,
-        duration: 620,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-    ]).start();
+    ]);
 
-    // Width cannot use the native driver, so this one runs on the JS thread.
-    Animated.timing(progress, {
+    const progressAnim = Animated.timing(progress, {
       toValue: 1,
-      duration,
-      easing: Easing.inOut(Easing.quad),
-      useNativeDriver: false,
-    }).start();
+      duration: Math.max(duration - 160, 400),
+      easing: Easing.inOut(Easing.cubic),
+      useNativeDriver: true,
+    });
 
-    const timer = setTimeout(() => onComplete?.(), duration);
-    return () => clearTimeout(timer);
-  }, [curve, duration, fade, onComplete, progress, rise, scale]);
+    const pulseLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(glowPulse, {
+          toValue: 1,
+          duration: 1300,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(glowPulse, {
+          toValue: 0,
+          duration: 1300,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
 
-  const barWidth = progress.interpolate({
+    const sheenAnim = Animated.sequence([
+      Animated.delay(450),
+      Animated.timing(sheen, {
+        toValue: 1,
+        duration: 850,
+        easing: Easing.inOut(Easing.quad),
+        useNativeDriver: true,
+      }),
+    ]);
+
+    entrance.start();
+    progressAnim.start();
+    pulseLoop.start();
+    sheenAnim.start();
+
+    const step1Timer = setTimeout(() => setStepIndex(1), Math.round(duration * 0.36));
+    const step2Timer = setTimeout(() => setStepIndex(2), Math.round(duration * 0.72));
+    const doneTimer = setTimeout(() => onComplete?.(), duration);
+
+    return () => {
+      clearTimeout(step1Timer);
+      clearTimeout(step2Timer);
+      clearTimeout(doneTimer);
+      entrance.stop();
+      progressAnim.stop();
+      pulseLoop.stop();
+      sheenAnim.stop();
+    };
+  }, [
+    backdropOpacity,
+    duration,
+    footerOpacity,
+    glowPulse,
+    logoOpacity,
+    logoRise,
+    logoScale,
+    onComplete,
+    pillarsOpacity,
+    pillarsRise,
+    progress,
+    ringScale,
+    sheen,
+    textOpacity,
+    textRise,
+  ]);
+
+  const progressTranslateX = progress.interpolate({
     inputRange: [0, 1],
-    outputRange: ['0%', '100%'],
+    outputRange: [-trackWidth, 0],
   });
 
+  const pulseScale = glowPulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.94, 1.08],
+  });
+
+  const pulseOpacity = glowPulse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.5, 0.95],
+  });
+
+  const sheenTranslateX = sheen.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-160, 160],
+  });
+
+  const isReadyStep = stepIndex === BOOT_STEPS.length - 1;
+
   return (
-    <View style={[styles.root, {backgroundColor: t.surface}]}>
-      {/* Curved orange base. */}
+    <View
+      style={[
+        styles.root,
+        {
+          backgroundColor: t.surface,
+          paddingTop: insets.top,
+          paddingBottom: Math.max(insets.bottom, 24),
+        },
+      ]}>
+      {/* Ambient automotive speed-lines & glows */}
       <Animated.View
-        style={[
-          styles.curvedSection,
-          {backgroundColor: t.brand, transform: [{translateY: curve}]},
-        ]}>
-        <View style={[styles.curvedTop, {backgroundColor: t.brand}]} />
+        pointerEvents="none"
+        style={[styles.ambientLayer, {opacity: backdropOpacity}]}>
+        <View style={styles.topRightGlow} />
+        <View style={styles.bottomLeftGlow} />
+        <View style={styles.speedStripePrimary} />
+        <View style={styles.speedStripeSecondary} />
+      </Animated.View>
 
-        <View style={styles.curvedBody}>
-          <Icon name="car" size={88} color="rgba(255, 255, 255, 0.92)" strokeWidth={1.5} />
-          <Text style={styles.curvedText}>Drive clean. Deliver excellence.</Text>
+      {/* Top partner network status bar */}
+      <Animated.View style={[styles.topBar, {opacity: backdropOpacity}]}>
+        <View style={styles.liveChip}>
+          <View style={[styles.liveDot, {backgroundColor: t.brand}]} />
+          <Text style={[styles.liveChipText, {color: t.textSecondary}]}>
+            PARTNER WORKSPACE
+          </Text>
         </View>
       </Animated.View>
 
-      {/* Mark and wordmark. */}
-      <Animated.View
-        style={[
-          styles.top,
-          {opacity: fade, transform: [{translateY: rise}, {scale}]},
-        ]}>
-        <Image source={LOGO} style={styles.logo} resizeMode="contain" />
-        <Text style={[styles.name, {color: t.textHeading}]}>Dshino Partner</Text>
-        <Text style={[styles.tagline, {color: t.textTertiary}]}>
-          Doorstep vehicle care
-        </Text>
-      </Animated.View>
+      {/* Center hero stage */}
+      <View style={styles.centerStage}>
+        {/* Concentric orbital rings & breathing brand halo */}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.orbitalWrap,
+            {opacity: backdropOpacity, transform: [{scale: ringScale}]},
+          ]}>
+          <View style={styles.outerRing} />
+          <View style={styles.innerRing} />
+          <Animated.View
+            style={[
+              styles.brandHalo,
+              {opacity: pulseOpacity, transform: [{scale: pulseScale}]},
+            ]}
+          />
+        </Animated.View>
 
-      {/* The wait, with a visible end. */}
-      <Animated.View style={[styles.bottom, {opacity: fade}]}>
-        <View style={styles.track}>
-          <Animated.View style={[styles.fill, {width: barWidth}]} />
+        {/* Glass-framed emblem with crisp white inner plate & sheen */}
+        <Animated.View
+          style={[
+            styles.emblemFrame,
+            {
+              opacity: logoOpacity,
+              transform: [{translateY: logoRise}, {scale: logoScale}],
+            },
+          ]}>
+          <View style={styles.emblemPlate}>
+            <Image
+              source={LOGO}
+              style={styles.logo}
+              resizeMode="contain"
+              accessibilityLabel="Dshino logo"
+            />
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.sheenBeam,
+                {transform: [{translateX: sheenTranslateX}, {rotate: '22deg'}]},
+              ]}
+            />
+          </View>
+        </Animated.View>
+
+        {/* Wordmark + Partner badge + Tagline */}
+        <Animated.View
+          style={[
+            styles.brandCopy,
+            {opacity: textOpacity, transform: [{translateY: textRise}]},
+          ]}>
+          <View style={styles.titleRow}>
+            <Text style={[styles.brandName, {color: t.textHeading}]}>
+              Dshino
+            </Text>
+            <View
+              style={[
+                styles.partnerBadge,
+                {
+                  backgroundColor: t.brandContainer,
+                  borderColor: t.brandBorder,
+                },
+              ]}>
+              <Text style={[styles.partnerBadgeText, {color: t.brandInk}]}>
+                PARTNER
+              </Text>
+            </View>
+          </View>
+
+          <Text style={[styles.tagline, {color: t.textSecondary}]}>
+            Doorstep Vehicle Care &amp; Detailing
+          </Text>
+        </Animated.View>
+
+        {/* Domain capability pills */}
+        <Animated.View
+          style={[
+            styles.pillarsRow,
+            {opacity: pillarsOpacity, transform: [{translateY: pillarsRise}]},
+          ]}>
+          {PILLARS.map(item => (
+            <View
+              key={item.label}
+              style={[
+                styles.pillarChip,
+                {
+                  backgroundColor: t.surfaceContainer,
+                  borderColor: t.outline,
+                },
+              ]}>
+              <Icon name={item.icon} size={14} color={t.brand} strokeWidth={1.9} />
+              <Text style={[styles.pillarText, {color: t.textPrimary}]}>
+                {item.label}
+              </Text>
+            </View>
+          ))}
+        </Animated.View>
+      </View>
+
+      {/* Bottom progress & live readiness status */}
+      <Animated.View style={[styles.footer, {opacity: footerOpacity}]}>
+        <View style={[styles.track, {width: trackWidth}]}>
+          <Animated.View
+            style={[
+              styles.fill,
+              {
+                width: trackWidth,
+                backgroundColor: t.brandAction,
+                transform: [{translateX: progressTranslateX}],
+              },
+            ]}
+          />
         </View>
-        <Text style={styles.loading}>Getting your day ready…</Text>
+
+        <View style={styles.statusRow}>
+          <View
+            style={[
+              styles.statusDot,
+              {backgroundColor: isReadyStep ? t.success : t.brand},
+            ]}
+          />
+          <Text
+            style={[
+              styles.loadingText,
+              {color: isReadyStep ? t.successInk : t.textSecondary},
+            ]}>
+            {BOOT_STEPS[stepIndex]}
+          </Text>
+        </View>
+
+        <View style={styles.metaRow}>
+          <Icon name="shield" size={13} color={t.textDisabled} strokeWidth={1.8} />
+          <Text style={[styles.metaText, {color: t.textDisabled}]}>
+            Verified Partner Network • v{APP_VERSION}
+          </Text>
+        </View>
       </Animated.View>
     </View>
   );
@@ -137,80 +406,230 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    justifyContent: 'space-between',
+    overflow: 'hidden',
   },
-  top: {
+  ambientLayer: {
+    ...StyleSheet.absoluteFill,
+  },
+  topRightGlow: {
+    position: 'absolute',
+    top: -110,
+    right: -90,
+    width: 300,
+    height: 300,
+    borderRadius: 150,
+    backgroundColor: 'rgba(255, 107, 0, 0.1)',
+  },
+  bottomLeftGlow: {
+    position: 'absolute',
+    bottom: -130,
+    left: -110,
+    width: 320,
+    height: 320,
+    borderRadius: 160,
+    backgroundColor: 'rgba(29, 78, 216, 0.08)',
+  },
+  speedStripePrimary: {
+    position: 'absolute',
+    top: '18%',
+    left: -80,
+    width: '140%',
+    height: 1,
+    backgroundColor: 'rgba(255, 138, 51, 0.09)',
+    transform: [{rotate: '-14deg'}],
+  },
+  speedStripeSecondary: {
+    position: 'absolute',
+    top: '21%',
+    left: -80,
+    width: '140%',
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
+    transform: [{rotate: '-14deg'}],
+  },
+  topBar: {
     alignItems: 'center',
-    gap: 10,
-    paddingTop: height * 0.12,
-    paddingHorizontal: 32,
+    paddingTop: 18,
   },
-  logo: {
-    width: 148,
-    height: 148,
+  liveChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: radii.full,
+    backgroundColor: 'rgba(20, 29, 46, 0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
-  name: {
-    fontSize: 26,
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  liveChipText: {
+    fontSize: 10,
     fontWeight: '700',
-    letterSpacing: -0.5,
+    letterSpacing: 1.4,
   },
-  tagline: {
-    fontSize: 14,
-    marginTop: -6,
-  },
-  curvedSection: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: height * 0.46,
-  },
-  // An over-wide box with a huge radius: the visible slice reads as one broad
-  // arc instead of two tight corners.
-  curvedTop: {
-    position: 'absolute',
-    top: -70,
-    left: -width * 0.5,
-    right: -width * 0.5,
-    height: 150,
-    borderTopLeftRadius: width * 2,
-    borderTopRightRadius: width * 2,
-  },
-  curvedBody: {
+  centerStage: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 16,
-    paddingHorizontal: 32,
-    paddingBottom: 72,
+    paddingHorizontal: 24,
   },
-  curvedText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#FFFFFF',
-    textAlign: 'center',
-  },
-  bottom: {
+  orbitalWrap: {
     position: 'absolute',
-    left: 40,
-    right: 40,
-    bottom: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  outerRing: {
+    position: 'absolute',
+    width: 280,
+    height: 280,
+    borderRadius: 140,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  innerRing: {
+    position: 'absolute',
+    width: 204,
+    height: 204,
+    borderRadius: 102,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 138, 51, 0.18)',
+  },
+  brandHalo: {
+    width: 162,
+    height: 162,
+    borderRadius: 81,
+    backgroundColor: 'rgba(255, 107, 0, 0.14)',
+  },
+  emblemFrame: {
+    padding: 6,
+    borderRadius: 34,
+    backgroundColor: 'rgba(255, 255, 255, 0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 138, 51, 0.28)',
+    shadowColor: '#FF6B00',
+    shadowOpacity: 0.32,
+    shadowRadius: 26,
+    shadowOffset: {width: 0, height: 10},
+    elevation: 14,
+  },
+  emblemPlate: {
+    width: 108,
+    height: 108,
+    borderRadius: 28,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 10,
+    overflow: 'hidden',
+  },
+  logo: {
+    width: 88,
+    height: 88,
+  },
+  sheenBeam: {
+    position: 'absolute',
+    top: -30,
+    width: 42,
+    height: 180,
+    backgroundColor: 'rgba(255, 255, 255, 0.42)',
+  },
+  brandCopy: {
+    alignItems: 'center',
+    marginTop: 26,
+    gap: 8,
+  },
+  titleRow: {
+    flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
+  brandName: {
+    fontSize: 32,
+    fontWeight: '800',
+    letterSpacing: -0.7,
+  },
+  partnerBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: radii.full,
+    borderWidth: 1,
+  },
+  partnerBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+  },
+  tagline: {
+    fontSize: 14,
+    fontWeight: '500',
+    letterSpacing: 0.3,
+  },
+  pillarsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 24,
+  },
+  pillarChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radii.full,
+    borderWidth: 1,
+  },
+  pillarText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  footer: {
+    alignItems: 'center',
+    paddingHorizontal: 32,
+    paddingBottom: 20,
+    gap: 12,
+  },
   track: {
-    width: '100%',
     height: 4,
     borderRadius: radii.full,
-    backgroundColor: 'rgba(255, 255, 255, 0.35)',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
     overflow: 'hidden',
   },
   fill: {
     height: '100%',
     borderRadius: radii.full,
-    backgroundColor: '#FFFFFF',
   },
-  loading: {
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  loadingText: {
     fontSize: 12,
-    color: 'rgba(255, 255, 255, 0.92)',
+    fontWeight: '500',
+    letterSpacing: 0.2,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  metaText: {
+    fontSize: 11,
+    fontWeight: '500',
+    letterSpacing: 0.3,
   },
 });

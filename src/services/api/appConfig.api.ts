@@ -23,11 +23,18 @@ export interface AppConfig {
 /**
  * Fetches the startup config for this platform and build.
  * The backend does the version comparison, so the app only reports what it is.
+ *
+ * `app: 'partner'` is not optional. /public/app-config keeps a separate set of
+ * settings per app and falls back to 'customer' when the parameter is missing,
+ * so leaving it off gated this app on the CUSTOMER app's minimum version: the
+ * app_version.partner.* rows were never read, and a customer release could
+ * force-update every partner — or an outdated partner build could sail through
+ * because the customer minimum happened to be lower.
  */
 export const getAppConfig = async (): Promise<AppConfig> => {
   const response = await apiClient.get<ApiResponse<AppConfig>>(
     API_ENDPOINTS.APP_CONFIG,
-    {params: {platform: Platform.OS, version: APP_VERSION}},
+    {params: {app: 'partner', platform: Platform.OS, version: APP_VERSION}},
   );
   return response.data.data;
 };

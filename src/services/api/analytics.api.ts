@@ -82,3 +82,61 @@ export const getPerformanceTrends = async (): Promise<PerformanceTrends> => {
   );
   return response.data.data;
 };
+
+export interface ProductivityDay {
+  date: string;
+  checkedIn: boolean;
+  shiftMinutes: number;
+  travelMinutes: number;
+  serviceMinutes: number;
+  idleMinutes: number;
+  breakMinutes: number;
+  completedBookings: number;
+  utilizationPct: number;
+  efficiencyPct: number;
+}
+
+export interface ProductivityTotals {
+  daysWorked: number;
+  totalShiftMinutes: number;
+  totalTravelMinutes: number;
+  totalServiceMinutes: number;
+  totalIdleMinutes: number;
+  totalBreakMinutes: number;
+  totalCompletedJobs: number;
+  avgUtilizationPct: number;
+  avgEfficiencyPct: number;
+}
+
+export interface ProductivityScorecard {
+  partner?: {id: string; name?: string};
+  daily: ProductivityDay[];
+  totals: ProductivityTotals;
+  benchmarkPct: number;
+}
+
+export interface DailyProductivitySnapshot {
+  partner?: {id: string; name?: string};
+  date: string;
+  day: ProductivityDay | null;
+}
+
+export const getProductivity = async (
+  period: 'today' | 'week' | 'month' = 'today',
+): Promise<ProductivityScorecard> => {
+  const response = await apiClient.get<ApiResponse<ProductivityScorecard>>(
+    API_ENDPOINTS.PRODUCTIVITY,
+    {params: {period}},
+  );
+  return response.data.data;
+};
+
+export const getDailyProductivity = async (
+  date?: string,
+): Promise<DailyProductivitySnapshot> => {
+  const response = await apiClient.get<ApiResponse<DailyProductivitySnapshot>>(
+    API_ENDPOINTS.PRODUCTIVITY_DAILY,
+    date ? {params: {date}} : undefined,
+  );
+  return response.data.data;
+};

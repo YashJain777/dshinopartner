@@ -203,3 +203,73 @@ describe('the KYC button says what is true', () => {
     expect(doneLabel(true, true)).toBe('Done');
   });
 });
+
+/**
+ * Reopening the KYC screen.
+ *
+ * The screen kept `step` in local state starting at 1, and only fetched the
+ * document checklist after you saved details or uploaded something. So it
+ * only worked if the whole flow was finished in one sitting: come back to it
+ * — which is the normal case while documents are under review — and you were
+ * on "Save and continue" again, with your details typed in front of you and
+ * an empty document list behind it. It looked like the uploads were gone.
+ */
+describe('resuming KYC', () => {
+  interface Status {
+    textDetails?: {aadhaarNumber?: string | null; panNumber?: string | null};
+    checklist?: {status: string}[];
+  }
+
+  /** Mirrors the screen's mount logic. */
+  const restore = (s: Status) => ({
+    step: s.textDetails?.aadhaarNumber && s.textDetails?.panNumber ? 2 : 1,
+    documents: (s.checklist ?? []).length,
+  });
+
+  const SEVEN = Array.from({length: 7}, () => ({status: 'NOT_SUBMITTED'}));
+
+  it('starts a brand-new partner on the details step', () => {
+    expect(
+      restore({textDetails: {aadhaarNumber: null, panNumber: null}, checklist: SEVEN}),
+    ).toEqual({step: 1, documents: 7});
+  });
+
+  // The bug: this used to come back as step 1.
+  it('returns a partner who has saved their details to the upload step', () => {
+    expect(
+      restore({
+        textDetails: {aadhaarNumber: '123456789012', panNumber: 'ABCDE1234F'},
+        checklist: SEVEN,
+      }),
+    ).toEqual({step: 2, documents: 7});
+  });
+
+  it('keeps them on details when only half the details are in', () => {
+    expect(
+      restore({textDetails: {aadhaarNumber: '123456789012', panNumber: null}}).step,
+    ).toBe(1);
+  });
+
+  it('loads the checklist on mount, not only after an upload', () => {
+    expect(restore({checklist: SEVEN}).documents).toBe(7);
+  });
+});
+
+describe('the upload-complete check', () => {
+  const allUploaded = (checklist: {status: string}[]) =>
+    checklist.length > 0 && checklist.every(d => d.status !== 'NOT_SUBMITTED');
+
+  // every() on an empty array is true, so the button claimed everything was
+  // uploaded for as long as the checklist was still loading.
+  it('is false while the checklist is still empty', () => {
+    expect(allUploaded([])).toBe(false);
+  });
+
+  it('is false with anything still missing', () => {
+    expect(allUploaded([{status: 'PENDING'}, {status: 'NOT_SUBMITTED'}])).toBe(false);
+  });
+
+  it('is true once every document is in', () => {
+    expect(allUploaded([{status: 'PENDING'}, {status: 'APPROVED'}])).toBe(true);
+  });
+});

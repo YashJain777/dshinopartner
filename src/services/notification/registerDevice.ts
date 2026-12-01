@@ -11,9 +11,11 @@ import {registerFcmToken} from '../api/settings.api';
 import {getFcmToken} from '../../utils/fcm';
 import {getOrCreateDeviceId} from '../../utils/device';
 import {logger} from '../../utils/logger';
-
-/** Mirrors android/app/build.gradle versionName. */
-const APP_VERSION = '1.0.0';
+// Was a second '1.0.0' declared here. Two copies of the build version drift
+// the moment one is bumped, and this one is what the backend records against
+// the device — so a push-targeting-by-version query would have read a stale
+// number while the update gate read the current one.
+import {APP_VERSION} from '../../constants/app.constants';
 
 export const registerDeviceForPush = async (): Promise<void> => {
   const deviceId = await getOrCreateDeviceId();

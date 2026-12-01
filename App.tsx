@@ -1,5 +1,5 @@
 import React, {useState, useEffect} from 'react';
-import {StatusBar, Alert, useColorScheme} from 'react-native';
+import {StatusBar, Alert, useColorScheme, AppState} from 'react-native';
 import {
   NavigationContainer,
   DefaultTheme,
@@ -20,6 +20,12 @@ import {InAppNotificationModal} from './src/components/molecules/InAppNotificati
 import {AppAlertModal} from './src/components/molecules/AppAlertModal';
 import {showAppAlert} from './src/services/alert';
 import {startPhotoQueue} from './src/services/upload/photoQueue';
+import {
+  connectSocket,
+  disconnectSocket,
+  subscribeSocketEvent,
+} from './src/services/socket/socketService';
+import {showInAppNotification} from './src/services/notification/inAppNotificationManager';
 
 // ─── Upgrade native Alert.alert to Dshino Ultra-Modern AppAlertModal ──────────
 Alert.alert = (title: string, message?: string, buttons?: any[], options?: any) => {
@@ -28,8 +34,9 @@ Alert.alert = (title: string, message?: string, buttons?: any[], options?: any) 
 
 function App() {
   const [showSplash, setShowSplash] = useState(true);
-  const {isAuthenticated, loadStoredAuth} = useAuthStore();
-  const {status: gateStatus, config: gateConfig, recheck} = useAppGate();
+  const {isAuthenticated, accessToken, token, loadStoredAuth} = useAuthStore();
+  const {status: gateStatus, config: gateConfig, recheck, dismissUpdate} = useAppGate();
+  const socketToken = accessToken || token;
 
   /**
    * Every StatusBar here used to be hardcoded to dark icons on a white bar.
@@ -56,12 +63,45 @@ function App() {
     startPhotoQueue();
   }, [loadStoredAuth]);
 
+  // Global Socket.IO lifecycle: connect when signed in, disconnect on logout,
+  // and reconnect when returning to foreground.
+  useEffect(() => {
+    if (!isAuthenticated || !socketToken) {
+      disconnectSocket();
+      return;
+    }
+
+    connectSocket(socketToken);
+
+    const unsubDispatch = subscribeSocketEvent('new_job_dispatch', payload => {
+      showInAppNotification({
+        title: 'New Job Assigned',
+        body: payload.serviceName
+          ? `${payload.serviceName}${payload.scheduledTimeSlot ? ` • ${payload.scheduledTimeSlot}` : ''}`
+          : 'A new doorstep job has been assigned to you.',
+        bookingId: payload.bookingId,
+        type: 'NEW_JOB_ASSIGNMENT',
+      });
+    });
+
+    const appSub = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        connectSocket(socketToken);
+      }
+    });
+
+    return () => {
+      unsubDispatch();
+      appSub.remove();
+    };
+  }, [isAuthenticated, socketToken]);
+
   // Show splash screen first
   if (showSplash) {
     return (
       <SafeAreaProvider>
-        {/* The splash is a light surface in both themes. */}
-        <StatusBar barStyle="dark-content" backgroundColor={tokens.light.surface} />
+        {/* Dark brand surface matches AuthNavigator for a seamless transition. */}
+        <StatusBar barStyle="light-content" backgroundColor={tokens.dark.surface} />
         <SplashScreen
           onComplete={() => setShowSplash(false)}
           duration={3000} // 3 seconds
@@ -73,14 +113,23 @@ function App() {
   // Block the app when this build is unsupported or the platform is down.
   // Checked after the splash so the gate never flashes over it, and before
   // auth so an unsupported build cannot even reach the login screen.
-  if (gateStatus === 'UPDATE_REQUIRED' || gateStatus === 'MAINTENANCE') {
+  if (
+    gateStatus === 'UPDATE_REQUIRED' ||
+    gateStatus === 'UPDATE_RECOMMENDED' ||
+    gateStatus === 'MAINTENANCE'
+  ) {
     return (
       <SafeAreaProvider>
         <StatusBar
           barStyle={isDark ? 'light-content' : 'dark-content'}
           backgroundColor={t.surface}
         />
-        <AppGateScreen mode={gateStatus} config={gateConfig} onRetry={recheck} />
+        <AppGateScreen
+          mode={gateStatus}
+          config={gateConfig}
+          onRetry={recheck}
+          onDismiss={gateStatus === 'UPDATE_RECOMMENDED' ? dismissUpdate : undefined}
+        />
         <AppAlertModal />
       </SafeAreaProvider>
     );

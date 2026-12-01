@@ -9,16 +9,7 @@ import {
   BookingStatus,
 } from '../src/constants/api.constants';
 
-/**
- * Mirrors the branch order in useAppGate. Kept as a helper so the rules can be
- * tested without a React renderer.
- */
-const resolveStatus = (config: {maintenanceMode: boolean; updateRequired: boolean}) =>
-  config.maintenanceMode
-    ? 'MAINTENANCE'
-    : config.updateRequired
-    ? 'UPDATE_REQUIRED'
-    : 'OK';
+import {resolveAppGateStatus} from '../src/hooks/useAppGate';
 
 describe('booking status mapping', () => {
   const statuses = Object.values(BOOKING_STATUS) as BookingStatus[];
@@ -62,26 +53,38 @@ describe('booking status mapping', () => {
 
 describe('app gate rules', () => {
   it('blocks on maintenance mode', () => {
-    expect(resolveStatus({maintenanceMode: true, updateRequired: false})).toBe('MAINTENANCE');
+    expect(resolveAppGateStatus({maintenanceMode: true, updateRequired: false})).toBe(
+      'MAINTENANCE',
+    );
   });
 
-  it('blocks when the build is below the minimum', () => {
-    expect(resolveStatus({maintenanceMode: false, updateRequired: true})).toBe('UPDATE_REQUIRED');
+  it('blocks when the build is below the minimum and forceUpdate is enabled', () => {
+    expect(
+      resolveAppGateStatus({maintenanceMode: false, updateRequired: true, forceUpdate: true}),
+    ).toBe('UPDATE_REQUIRED');
+  });
+
+  it('recommends an update when below minimum and forceUpdate is false', () => {
+    expect(
+      resolveAppGateStatus({maintenanceMode: false, updateRequired: true, forceUpdate: false}),
+    ).toBe('UPDATE_RECOMMENDED');
   });
 
   it('prefers maintenance over update when both apply', () => {
-    expect(resolveStatus({maintenanceMode: true, updateRequired: true})).toBe('MAINTENANCE');
+    expect(
+      resolveAppGateStatus({maintenanceMode: true, updateRequired: true, forceUpdate: true}),
+    ).toBe('MAINTENANCE');
   });
 
   it('lets a supported build through', () => {
-    expect(resolveStatus({maintenanceMode: false, updateRequired: false})).toBe('OK');
+    expect(resolveAppGateStatus({maintenanceMode: false, updateRequired: false})).toBe('OK');
   });
 });
 
 describe('appConfig request', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('reports platform and version so the backend can compare', async () => {
+  it('identifies itself as the partner app, with platform and version', async () => {
     jest.resetModules();
     const apiClient = {get: jest.fn().mockResolvedValue({data: {data: {}}})};
     jest.doMock('../src/services/api/client', () => ({
@@ -93,9 +96,18 @@ describe('appConfig request', () => {
     const {APP_VERSION} = require('../src/constants/app.constants');
     await getAppConfig();
 
+    // `app` is the part that must not regress: /public/app-config falls back
+    // to the customer app when it is missing, which gates partners on the
+    // customer app's minimum version.
     expect(apiClient.get).toHaveBeenCalledWith(
       '/public/app-config',
-      {params: {platform: expect.any(String), version: APP_VERSION}},
+      {
+        params: {
+          app: 'partner',
+          platform: expect.any(String),
+          version: APP_VERSION,
+        },
+      },
     );
   });
 });

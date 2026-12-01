@@ -94,3 +94,56 @@ export const toggleBreak = async (): Promise<AttendanceRecord> => {
   );
   return response.data.data;
 };
+
+export interface AttendanceHistoryParams {
+  page?: number;
+  limit?: number;
+  from?: string;
+  to?: string;
+}
+
+export interface AttendanceHistoryPage {
+  records: AttendanceRecord[];
+  page: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface AttendanceSummary {
+  userId: string;
+  name?: string;
+  days: number;
+  totalHours: number;
+}
+
+export const getAttendanceHistory = async (
+  params: AttendanceHistoryParams = {},
+): Promise<AttendanceHistoryPage> => {
+  const response = await apiClient.get<any>(API_ENDPOINTS.ATTENDANCE_RECORDS, {
+    params,
+  });
+  const body = response.data;
+  const payload = body?.data;
+  const records: AttendanceRecord[] = Array.isArray(payload)
+    ? payload
+    : payload?.data ?? [];
+  const pagination = body?.pagination ?? payload?.pagination ?? {};
+
+  return {
+    records,
+    page: Number(pagination.page ?? params.page ?? 1),
+    total: Number(pagination.total ?? records.length),
+    totalPages: Number(pagination.totalPages ?? 1),
+  };
+};
+
+export const getAttendanceSummary = async (params: {
+  from?: string;
+  to?: string;
+} = {}): Promise<AttendanceSummary> => {
+  const response = await apiClient.get<ApiResponse<AttendanceSummary>>(
+    API_ENDPOINTS.ATTENDANCE_SUMMARY,
+    {params},
+  );
+  return response.data.data;
+};

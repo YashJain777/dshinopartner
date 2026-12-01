@@ -1,8 +1,9 @@
 {
   "name": "partner",
-  "version": "0.0.1",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
+    "version:bump": "node scripts/bump-version.js",
     "debugbuild": "cd android && gradlew clean && cd .. && npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android/app/src/main/assets/index.android.bundle --assets-dest android/app/src/main/res && cd android && gradlew assembleDebug",
     "releasebuild": "cd android && gradlew clean && cd .. && npx react-native bundle --platform android --dev false --entry-file index.js --bundle-output android/app/src/main/assets/index.android.bundle --assets-dest android/app/src/main/res && cd android && gradlew assembleRelease",
     "reverse": "adb reverse tcp:5000 tcp:5000 && adb reverse tcp:8081 tcp:8081 || echo \"[reverse] skipped - no device attached\"",
@@ -39,6 +40,7 @@
     "react-native-svg": "^15.15.5",
     "react-native-vector-icons": "^10.3.0",
     "react-native-vision-camera": "^5.2.5",
+    "socket.io-client": "^4.8.4",
     "zustand": "^5.0.13"
   },
   "devDependencies": {

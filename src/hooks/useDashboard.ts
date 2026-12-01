@@ -12,6 +12,7 @@ import {
   markNotificationAsRead,
 } from '../services/api/notification.api';
 import {toggleAvailability} from '../services/api/availability.api';
+import {subscribeSocketEvent} from '../services/socket/socketService';
 import {
   PartnerProfile,
   WalletBalance,
@@ -232,10 +233,19 @@ export const useDashboard = (): UseDashboardReturn => {
   }, []);
 
   /**
-   * Initial data fetch
+   * Initial data fetch + live socket refresh on job/wallet/notification events
    */
   useEffect(() => {
     fetchDashboardData();
+
+    const unsubs = [
+      subscribeSocketEvent('new_job_dispatch', () => fetchDashboardData(true)),
+      subscribeSocketEvent('new_notification', () => fetchDashboardData(true)),
+      subscribeSocketEvent('wallet_updated', () => fetchDashboardData(true)),
+      subscribeSocketEvent('cluster_updated', () => fetchDashboardData(true)),
+    ];
+
+    return () => unsubs.forEach(unsub => unsub());
   }, [fetchDashboardData]);
 
   return {

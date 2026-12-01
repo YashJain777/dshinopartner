@@ -26,24 +26,26 @@ import {SosConfirmScreen} from '../modules/jobs/screens/SosConfirmScreen';
 import {KycOnboardingScreen} from '../modules/auth/screens/KycOnboardingScreen/KycOnboardingScreen';
 import {getKycStatus} from '../services/api/kyc.api';
 import {LoadingScreen} from '../components/molecules/LoadingScreen';
+import {StatusCheckFailedScreen} from '../components/molecules/StatusCheckFailedScreen';
 import {RootStackParamList} from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
+/** 'kyc' and 'unknown' both render instead of the stack, not inside it. */
+type Gate = 'checking' | 'kyc' | 'unknown' | 'ready';
+
 export const RootNavigator = () => {
-  const [kycLoading, setKycLoading] = useState(true);
-  const [needsKyc, setNeedsKyc] = useState(false);
+  const [gate, setGate] = useState<Gate>('checking');
 
   /**
    * Decides between the KYC checklist and the app proper.
    *
-   * The failure path used to swallow the error and fall through to the tabs.
-   * For the partner this matters most to — one who has just registered, and
-   * whose account the backend suspends until their documents are approved —
-   * that meant landing on a Home tab where every request 403s: an app that
-   * loads and then does nothing, with no explanation. The KYC screen is the
-   * safe default, because it is the one screen such a partner can actually
-   * use, and the only endpoints it needs are the ones that stay open to them.
+   * A failed status read is its own state. It used to fall through to the
+   * tabs, where every request 403s for an unapproved partner; treating it as
+   * "needs KYC" instead is just as wrong the other way — one flaky request
+   * put an already-approved partner on the upload checklist with no way out,
+   * because this gate renders instead of the navigator. Neither guess is
+   * safe, so 'unknown' says so and offers a retry.
    */
   const checkKyc = useCallback(async () => {
     try {
@@ -53,12 +55,11 @@ export const RootNavigator = () => {
       );
       // Not started, no Aadhaar on file, or still under review — all of these
       // mean the partner belongs on the checklist, not in the tabs.
-      setNeedsKyc(!approved || !res.textDetails?.aadhaarNumber);
+      const needsKyc = !approved || !res.textDetails?.aadhaarNumber;
+      setGate(needsKyc ? 'kyc' : 'ready');
     } catch (err) {
       console.warn('Failed to check KYC status in RootNavigator:', err);
-      setNeedsKyc(true);
-    } finally {
-      setKycLoading(false);
+      setGate('unknown');
     }
   }, []);
 
@@ -66,11 +67,20 @@ export const RootNavigator = () => {
     checkKyc();
   }, [checkKyc]);
 
-  if (kycLoading) {
+  const retry = useCallback(() => {
+    setGate('checking');
+    checkKyc();
+  }, [checkKyc]);
+
+  if (gate === 'checking') {
     return <LoadingScreen message="Verifying status..." />;
   }
 
-  if (needsKyc) {
+  if (gate === 'unknown') {
+    return <StatusCheckFailedScreen onRetry={retry} />;
+  }
+
+  if (gate === 'kyc') {
     // Re-ask the server rather than assuming Done means approved. The
     // backend keeps a partner suspended until an admin signs off their
     // documents, so flipping this locally dropped them into tabs where every

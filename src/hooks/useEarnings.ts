@@ -9,9 +9,12 @@ import {
   getTransactions,
   requestWithdrawal,
   getEarningsSummary,
+  getEarningsBreakdown,
+  EarningsBreakdownRow,
 } from '../services/api/wallet.api';
 import {getEarningsChart} from '../services/api/analytics.api';
 import {getKycStatus} from '../services/api/kyc.api';
+import {subscribeSocketEvent} from '../services/socket/socketService';
 import {Transaction, KYCStatusResponse} from '../types/api.types';
 
 /**
@@ -51,6 +54,8 @@ export interface UseEarningsReturn {
   periodLabel: string;
   chartData: ChartItem[];
   transactions: Transaction[];
+  breakdown: EarningsBreakdownRow[];
+  breakdownCsv: string;
   summaryMetrics: SummaryMetricItem[];
   loading: boolean;
   refreshing: boolean;
@@ -81,6 +86,8 @@ export const useEarnings = (): UseEarningsReturn => {
   const periodLabel = PERIOD_LABELS[period];
   const [chartData, setChartData] = useState<ChartItem[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [breakdown, setBreakdown] = useState<EarningsBreakdownRow[]>([]);
+  const [breakdownCsv, setBreakdownCsv] = useState<string>('');
   const [summaryMetrics, setSummaryMetrics] = useState<SummaryMetricItem[]>([]);
 
   const [loading, setLoading] = useState<boolean>(true);
@@ -108,6 +115,7 @@ export const useEarnings = (): UseEarningsReturn => {
         getEarningsSummary({period}),
         getEarningsChart({period}),
         getKycStatus(),
+        getEarningsBreakdown(),
       ]);
 
       const walletBalResult = results[0];
@@ -115,6 +123,12 @@ export const useEarnings = (): UseEarningsReturn => {
       const summaryResult = results[2];
       const chartResult = results[3];
       const kycResult = results[4];
+      const breakdownResult = results[5];
+
+      if (breakdownResult.status === 'fulfilled' && breakdownResult.value) {
+        setBreakdown(breakdownResult.value.rows);
+        setBreakdownCsv(breakdownResult.value.csv);
+      }
 
       if (kycResult.status === 'fulfilled' && kycResult.value) {
         setKycInfo(kycResult.value);
@@ -254,10 +268,15 @@ export const useEarnings = (): UseEarningsReturn => {
   }, [fetchData]);
 
   /**
-   * Initial fetch
+   * Initial fetch + live wallet updates via Socket.IO
    */
   useEffect(() => {
     fetchData();
+
+    const unsub = subscribeSocketEvent('wallet_updated', () => {
+      fetchData(true);
+    });
+    return () => unsub();
   }, [fetchData]);
 
   const refresh = useCallback(async () => {
@@ -272,6 +291,8 @@ export const useEarnings = (): UseEarningsReturn => {
     periodLabel,
     chartData,
     transactions,
+    breakdown,
+    breakdownCsv,
     summaryMetrics,
     loading,
     refreshing,

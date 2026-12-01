@@ -9,9 +9,10 @@ import axios, {
   AxiosResponse,
   AxiosError,
 } from 'axios';
-import {Alert} from 'react-native';
+import {Alert, Platform} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {API_CONFIG} from '../../constants/api.constants';
+import {APP_VERSION} from '../../constants/app.constants';
 import {useAuthStore} from '../../store/auth.store';
 
 /**
@@ -72,6 +73,8 @@ const apiClient: AxiosInstance = axios.create({
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
+    'X-App-Version': APP_VERSION,
+    'X-Platform': Platform.OS,
   },
 });
 

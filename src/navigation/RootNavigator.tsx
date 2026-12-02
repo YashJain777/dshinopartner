@@ -14,6 +14,8 @@ import {NotificationsScreen} from '../modules/dashboard/screens/NotificationsScr
 import {TicketListScreen} from '../modules/support/screens/TicketListScreen/TicketListScreen';
 import {CreateTicketScreen} from '../modules/support/screens/CreateTicketScreen/CreateTicketScreen';
 import {TicketDetailsScreen} from '../modules/support/screens/TicketDetailsScreen/TicketDetailsScreen';
+import {FaqScreen} from '../modules/support/screens/FaqScreen';
+import {CmsPageScreen} from '../modules/profile/screens/CmsPageScreen';
 import {ScheduleScreen} from '../modules/profile/screens/ScheduleScreen';
 import {InventoryScreen} from '../modules/profile/screens/InventoryScreen';
 import {JobTimelineScreen} from '../modules/jobs/screens/JobTimelineScreen';
@@ -102,6 +104,8 @@ export const RootNavigator = () => {
       <Stack.Screen name="SupportTickets" component={TicketListScreen} />
       <Stack.Screen name="CreateTicket" component={CreateTicketScreen} />
       <Stack.Screen name="TicketDetails" component={TicketDetailsScreen} />
+      <Stack.Screen name="Faqs" component={FaqScreen} />
+      <Stack.Screen name="CmsPage" component={CmsPageScreen} />
       <Stack.Screen name="Schedule" component={ScheduleScreen} />
       <Stack.Screen name="Inventory" component={InventoryScreen} />
       <Stack.Screen name="JobTimeline" component={JobTimelineScreen} />

@@ -13,6 +13,8 @@ export type RootStackParamList = {
   SupportTickets: undefined;
   CreateTicket: undefined;
   TicketDetails: {ticketId: string; subject: string};
+  Faqs: undefined;
+  CmsPage: {slug: string; title?: string};
   Schedule: undefined;
   Inventory: undefined;
   JobTimeline: {bookingId: string};

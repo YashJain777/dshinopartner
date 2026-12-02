@@ -82,8 +82,8 @@ const LOCAL_BASE_URL: string | null = (() => {
 // a release build always uses LIVE_BASE_URL, so leaving the local line
 // uncommented can never ship an APK pointing at somebody's laptop.
 
-const CHOSEN_BASE_URL = LOCAL_BASE_URL;
-// const CHOSEN_BASE_URL = LIVE_BASE_URL;
+// const CHOSEN_BASE_URL = LOCAL_BASE_URL;
+const CHOSEN_BASE_URL = LIVE_BASE_URL;
 
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -130,6 +130,11 @@ export const API_ENDPOINTS = {
   APP_CONFIG: '/public/app-config',
   MAINTENANCE_STATUS: '/public/app-config/maintenance',
   CMS_PAGE: '/public/cms/:slug',
+
+  // ========== PRIVATE - CMS (Partner) ==========
+  PARTNER_CMS_PAGES: '/private/partner/cms/pages',
+  PARTNER_CMS_PAGE: '/private/partner/cms/:slug',
+  PARTNER_FAQS: '/private/partner/cms/faqs',
   
   // ========== PUBLIC - Auth ==========
   SEND_OTP: '/public/auth/send-otp',

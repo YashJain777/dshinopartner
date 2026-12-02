@@ -34,9 +34,13 @@ import {ChangePasswordModal} from './components/ChangePasswordModal';
 import {DeactivateAccountModal} from './components/DeactivateAccountModal';
 import {BankDetailsModal} from './components/BankDetailsModal';
 import {NotificationSettingsModal} from './components/NotificationSettingsModal';
-import {TermsModal} from './components/TermsModal';
 import {KycDocumentsModal} from './components/KycDocumentsModal';
 import {LogoutConfirmationModal} from './components/LogoutConfirmationModal';
+import {
+  CmsPageResponse,
+  getCachedPartnerCmsPages,
+  getPartnerCmsPages,
+} from '../../../../services/api/cms.api';
 import {getSettings, updateSettings} from '../../../../services/api/settings.api';
 import {getKycStatus, submitKycDetails} from '../../../../services/api/kyc.api';
 import {NotificationPreferences, KYCStatusResponse} from '../../../../types/api.types';
@@ -88,8 +92,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({navigation}) => {
   const [kycDocumentsModalVisible, setKycDocumentsModalVisible] = useState(false);
   const [notificationSettingsModalVisible, setNotificationSettingsModalVisible] =
     useState(false);
-  const [termsModalVisible, setTermsModalVisible] = useState(false);
   const [logoutModalVisible, setLogoutModalVisible] = useState(false);
+  const [cmsPages, setCmsPages] = useState<CmsPageResponse[]>([]);
 
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -103,6 +107,37 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({navigation}) => {
     systemUpdates: true,
   });
   const [kycStatusData, setKycStatusData] = useState<KYCStatusResponse | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getCachedPartnerCmsPages().then(cached => {
+      if (active && cached?.length) {
+        setCmsPages(cached);
+      }
+    });
+    getPartnerCmsPages()
+      .then(pages => {
+        if (active) {
+          setCmsPages(pages);
+        }
+      })
+      .catch(() => {
+        // Core legal items remain available via direct slug navigation.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const extraLegalPages = useMemo(
+    () =>
+      cmsPages.filter(
+        p =>
+          p.slug !== 'partner-terms-and-conditions' &&
+          p.slug !== 'partner-privacy-policy',
+      ),
+    [cmsPages],
+  );
 
   const refreshKycStatus = useCallback(async () => {
     try {
@@ -578,6 +613,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({navigation}) => {
             label="Change password"
             onPress={() => setChangePasswordModalVisible(true)}
           />
+        </View>
+
+        {/* Help & Support */}
+        <View style={[styles.group, {backgroundColor: t.surface, borderColor: t.outline}]}>
+          <MenuRow
+            icon="info"
+            iconBg={t.infoContainer}
+            iconColor={t.infoInk}
+            label="FAQs & Help"
+            onPress={() => navigation.navigate('Faqs' as any)}
+          />
           <View style={[styles.divider, {backgroundColor: t.outline}]} />
           <MenuRow
             icon="chat"
@@ -586,14 +632,52 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({navigation}) => {
             label="Support tickets"
             onPress={() => navigation.navigate('SupportTickets' as any)}
           />
-          <View style={[styles.divider, {backgroundColor: t.outline}]} />
+        </View>
+
+        {/* Legal & Policies */}
+        <View style={[styles.group, {backgroundColor: t.surface, borderColor: t.outline}]}>
           <MenuRow
             icon="document"
             iconBg={t.neutralContainer}
             iconColor={t.neutralInk}
-            label="Terms & privacy"
-            onPress={() => setTermsModalVisible(true)}
+            label="Terms & conditions"
+            onPress={() =>
+              navigation.navigate('CmsPage' as any, {
+                slug: 'partner-terms-and-conditions',
+                title: 'Terms & conditions',
+              })
+            }
           />
+          <View style={[styles.divider, {backgroundColor: t.outline}]} />
+          <MenuRow
+            icon="shield"
+            iconBg={t.neutralContainer}
+            iconColor={t.neutralInk}
+            label="Privacy policy"
+            onPress={() =>
+              navigation.navigate('CmsPage' as any, {
+                slug: 'partner-privacy-policy',
+                title: 'Privacy policy',
+              })
+            }
+          />
+          {extraLegalPages.map(page => (
+            <React.Fragment key={page.id || page.slug}>
+              <View style={[styles.divider, {backgroundColor: t.outline}]} />
+              <MenuRow
+                icon="document"
+                iconBg={t.neutralContainer}
+                iconColor={t.neutralInk}
+                label={page.title || page.slug}
+                onPress={() =>
+                  navigation.navigate('CmsPage' as any, {
+                    slug: page.slug,
+                    title: page.title,
+                  })
+                }
+              />
+            </React.Fragment>
+          ))}
         </View>
 
         {/* Leaving */}
@@ -656,7 +740,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({navigation}) => {
         onSave={handleSaveNotificationSettings}
         saving={savingNotificationSettings}
       />
-      <TermsModal visible={termsModalVisible} onClose={() => setTermsModalVisible(false)} />
       <KycDocumentsModal
         visible={kycDocumentsModalVisible}
         onClose={() => {
